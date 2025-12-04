@@ -1,45 +1,35 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, SafeAreaView, StatusBar, ActivityIndicator, Alert, Image, Modal } from 'react-native';
-import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
-import {
-    getFirestore,
-    doc,
-    addDoc,
-    setDoc,
-    onSnapshot,
-    collection,
-    query,
-    serverTimestamp,
-    getDoc
-} from 'firebase/firestore';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, StatusBar, ActivityIndicator, Alert, Image, Modal } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { styled } from 'nativewind';
 import * as ImagePicker from 'expo-image-picker';
 
-// --- CONFIGURACIÓN DE FIREBASE ---
-let firebaseConfig = {};
-try {
-    firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
-} catch (e) {
-    console.log("No firebase config found");
-}
-
-const isFirebaseConfigured = firebaseConfig && Object.keys(firebaseConfig).length > 0;
-
-// Inicialización condicional
-let app, db, auth;
-if (isFirebaseConfigured) {
-    try {
-        app = initializeApp(firebaseConfig);
-        db = getFirestore(app);
-        auth = getAuth(app);
-    } catch (e) {
-        console.error("Firebase init failed:", e);
+// --- MOCK DATA ---
+const MOCK_ADVENTURES = [
+    {
+        id: '1',
+        title: 'Cañas de bienvenida',
+        details: 'Para celebrar que la app funciona 🎉',
+        location: 'Bar Pepe',
+        category: 'Ocio',
+        creatorId: 'local-user',
+        timestamp: new Date(),
+        participants: ['local-user']
+    },
+    {
+        id: '2',
+        title: 'Senderismo en la Sierra',
+        details: 'Ruta suave de 10km. Traed agua y bocata.',
+        location: 'Cercedilla',
+        category: 'Deporte',
+        creatorId: 'user-2',
+        timestamp: new Date(Date.now() + 86400000), // Mañana
+        participants: ['user-2', 'local-user']
     }
-}
+];
 
-// Modelo de datos
+// Modelo de datos local
 const createAdventureModel = (title, details, location, userId, category = 'General') => ({
     id: Math.random().toString(36).substr(2, 9),
     title,
@@ -120,7 +110,7 @@ const App = () => {
     const [user, setUser] = useState(null);
     const [authMode, setAuthMode] = useState('login');
     const [currentTab, setCurrentTab] = useState('discover');
-    const [adventures, setAdventures] = useState([]);
+    const [adventures, setAdventures] = useState(MOCK_ADVENTURES);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
@@ -143,38 +133,6 @@ const App = () => {
     // New Adventure State
     const [newAdventure, setNewAdventure] = useState({ title: '', details: '', location: '', category: 'Ocio' });
 
-    // Inicialización Auth
-    useEffect(() => {
-        if (!isFirebaseConfigured) return;
-        const unsubscribe = onAuthStateChanged(auth, async (u) => {
-            if (u) {
-                setUser(u);
-                setAuthMode('app');
-                // Cargar datos del perfil
-                try {
-                    const docSnap = await getDoc(doc(db, "users", u.uid));
-                    if (docSnap.exists()) {
-                        const data = docSnap.data();
-                        setUsername(data.username || '');
-                        setFirstName(data.firstName || '');
-                        setLastName(data.lastName || '');
-                        setDescription(data.description || '');
-                        setHobby(data.hobby || '');
-                        setProfileImage(data.profileImage || null);
-                        if (data.hobby && !HOBBIES.includes(data.hobby) && data.hobby !== 'Otro') {
-                            setHobby('Otro');
-                            setCustomHobby(data.hobby);
-                        }
-                    }
-                } catch (e) { console.error(e); }
-            } else {
-                setUser(null);
-                setAuthMode('login');
-            }
-        });
-        return () => unsubscribe();
-    }, []);
-
     const pickImage = async () => {
         let result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -191,54 +149,28 @@ const App = () => {
     const handleSaveProfile = async () => {
         if (!user) return;
         setLoading(true);
-        const finalHobby = hobby === 'Otro' ? customHobby : hobby;
 
-        const profileData = {
-            username,
-            firstName,
-            lastName,
-            description,
-            hobby: finalHobby,
-            profileImage
-        };
-
-        if (!isFirebaseConfigured) {
-            setTimeout(() => {
-                setLoading(false);
-                Alert.alert("Modo Demo", "Perfil guardado localmente");
-            }, 1000);
-            return;
-        }
-
-        try {
-            await setDoc(doc(db, "users", user.uid), profileData, { merge: true });
-            Alert.alert("Éxito", "Perfil actualizado correctamente");
-        } catch (err) {
-            Alert.alert("Error", "No se pudo guardar el perfil");
-        } finally {
+        // Simular guardado
+        setTimeout(() => {
             setLoading(false);
-        }
+            Alert.alert("Perfil Actualizado", "Los cambios se han guardado en tu sesión local.");
+        }, 1000);
     };
 
     const handleLogin = async () => {
         setLoading(true);
         setError(null);
 
-        if (!isFirebaseConfigured) {
-            setTimeout(() => {
-                setUser({ uid: 'demo-user', email: email || 'demo@yavoy.com' });
+        // Simular login
+        setTimeout(() => {
+            if (email && password) {
+                setUser({ uid: 'local-user', email: email, username: 'Usuario Local' });
                 setAuthMode('app');
-                setLoading(false);
-            }, 1000);
-            return;
-        }
-
-        try {
-            await signInWithEmailAndPassword(auth, email, password);
-        } catch (err) {
-            setError("Error al iniciar sesión: " + err.message);
+            } else {
+                setError("Introduce cualquier email y contraseña para probar.");
+            }
             setLoading(false);
-        }
+        }, 1000);
     };
 
     const handleRegister = async () => {
@@ -250,87 +182,27 @@ const App = () => {
         setLoading(true);
         setError(null);
 
-        if (!isFirebaseConfigured) {
-            setTimeout(() => {
-                setUser({ uid: 'demo-user', email });
-                setAuthMode('app');
-                setLoading(false);
-                Alert.alert("Modo Demo", `Bienvenido ${username}!`);
-            }, 1000);
-            return;
-        }
-
-        try {
-            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-            const u = userCredential.user;
-
-            await setDoc(doc(db, "users", u.uid), {
-                email: u.email,
-                username,
-                sex,
-                age: parseInt(age),
-                joinedAt: serverTimestamp()
-            });
-
-        } catch (err) {
-            setError("Error al registrarse: " + err.message);
+        // Simular registro
+        setTimeout(() => {
+            setUser({ uid: 'local-user', email, username });
+            setAuthMode('app');
             setLoading(false);
-        }
+            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta local ha sido creada.`);
+        }, 1000);
     };
 
     const handleLogout = async () => {
-        if (!isFirebaseConfigured) {
-            setUser(null);
-            setAuthMode('login');
-            return;
-        }
-        await signOut(auth);
+        setUser(null);
+        setAuthMode('login');
+        setEmail('');
+        setPassword('');
     };
-
-    // Fetch Data
-    useEffect(() => {
-        if (authMode !== 'app' || !user || currentTab !== 'discover') return;
-
-        if (!isFirebaseConfigured) {
-            setAdventures([
-                {
-                    id: 'demo-1',
-                    title: 'Cañas de bienvenida',
-                    details: 'Para celebrar que la app funciona 🎉',
-                    location: 'Bar Pepe',
-                    category: 'Ocio',
-                    creatorId: 'demo-user',
-                    timestamp: new Date(),
-                    participants: ['demo-user']
-                }
-            ]);
-            return;
-        }
-
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        const path = `/artifacts/${appId}/public/data/adventures`;
-        const q = query(collection(db, path));
-
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-            const fetched = snapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data(),
-                timestamp: doc.data().timestamp?.toDate ? doc.data().timestamp.toDate() : new Date(),
-                participants: Array.isArray(doc.data().participants) ? doc.data().participants : [],
-            }));
-            fetched.sort((a, b) => b.timestamp - a.timestamp);
-            setAdventures(fetched);
-        }, (err) => {
-            console.error(err);
-        });
-        return () => unsubscribe();
-    }, [authMode, user, currentTab]);
 
     const handleCreate = async () => {
         if (!user) return;
         setLoading(true);
 
-        if (!isFirebaseConfigured) {
+        setTimeout(() => {
             const newAdv = createAdventureModel(
                 newAdventure.title,
                 newAdventure.details,
@@ -341,25 +213,7 @@ const App = () => {
             setAdventures(prev => [newAdv, ...prev]);
             setNewAdventure({ title: '', details: '', location: '', category: 'Ocio' });
             setLoading(false);
-            return;
-        }
-
-        try {
-            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-            const path = `/artifacts/${appId}/public/data/adventures`;
-            await addDoc(collection(db, path), createAdventureModel(
-                newAdventure.title,
-                newAdventure.details,
-                newAdventure.location,
-                user.uid,
-                newAdventure.category
-            ));
-            setNewAdventure({ title: '', details: '', location: '', category: 'Ocio' });
-        } catch (err) {
-            Alert.alert("Error", "No se pudo crear el plan");
-        } finally {
-            setLoading(false);
-        }
+        }, 500);
     };
 
     const handleToggle = useCallback(async (advId, participants) => {
@@ -369,20 +223,9 @@ const App = () => {
             ? participants.filter(id => id !== user.uid)
             : [...participants, user.uid];
 
-        if (!isFirebaseConfigured) {
-            setAdventures(prev => prev.map(adv =>
-                adv.id === advId ? { ...adv, participants: updated } : adv
-            ));
-            return;
-        }
-
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
-        const path = `/artifacts/${appId}/public/data/adventures/${advId}`;
-        try {
-            await setDoc(doc(db, path), { participants: updated }, { merge: true });
-        } catch (err) {
-            console.error(err);
-        }
+        setAdventures(prev => prev.map(adv =>
+            adv.id === advId ? { ...adv, participants: updated } : adv
+        ));
     }, [user]);
 
     // --- VISTAS ---
