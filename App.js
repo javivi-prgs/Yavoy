@@ -1,48 +1,16 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, StatusBar, ActivityIndicator, Alert, Image, Modal } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, ScrollView, StatusBar, ActivityIndicator, Alert, Image, Modal, Platform, Animated, Dimensions, PanResponder } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { styled } from 'nativewind';
 import * as ImagePicker from 'expo-image-picker';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { auth, db } from './firebaseConfig';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile } from 'firebase/auth';
+import { collection, addDoc, getDocs, onSnapshot, updateDoc, doc, arrayUnion, arrayRemove } from 'firebase/firestore';
+import MapView, { Marker } from 'react-native-maps';
+import * as Location from 'expo-location';
 
-// --- MOCK DATA ---
-const MOCK_ADVENTURES = [
-    {
-        id: '1',
-        title: 'Cañas de bienvenida',
-        details: 'Para celebrar que la app funciona 🎉',
-        location: 'Bar Pepe',
-        category: 'Ocio',
-        creatorId: 'local-user',
-        timestamp: new Date(),
-        participants: ['local-user'],
-        maxParticipants: 10
-    },
-    {
-        id: '2',
-        title: 'Senderismo en la Sierra',
-        details: 'Ruta suave de 10km. Traed agua y bocata.',
-        location: 'Cercedilla',
-        category: 'Deporte',
-        creatorId: 'user-2',
-        timestamp: new Date(Date.now() + 86400000), // Mañana
-        participants: ['user-2', 'local-user'],
-        maxParticipants: null
-    }
-];
-
-// Modelo de datos local
-const createAdventureModel = (title, details, location, userId, category = 'General', maxParticipants = null) => ({
-    id: Math.random().toString(36).substr(2, 9),
-    title,
-    details,
-    location,
-    category,
-    creatorId: userId,
-    timestamp: new Date(),
-    participants: [userId],
-    maxParticipants: maxParticipants ? parseInt(maxParticipants) : null
-});
 
 // Iconos (SVG)
 const Icons = {
@@ -83,7 +51,6 @@ const Icons = {
             <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
         </Svg>
     ),
-    // Nav Icons
     Discover: ({ active }) => (
         <Svg className={`h-6 w-6 ${active ? 'text-indigo-600' : 'text-gray-400'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
@@ -118,9 +85,29 @@ const App = () => {
     const [user, setUser] = useState(null);
     const [authMode, setAuthMode] = useState('login');
     const [currentTab, setCurrentTab] = useState('discover');
-    const [adventures, setAdventures] = useState(MOCK_ADVENTURES);
+    const [adventures, setAdventures] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+
+    // Fetch Adventures Realtime
+    useEffect(() => {
+        const q = collection(db, "adventures");
+        const unsubscribe = onSnapshot(q, (querySnapshot) => {
+            const adventuresList = [];
+            querySnapshot.forEach((doc) => {
+                const data = doc.data();
+                // Convert Firestore Timestamp to Date object if needed
+                if (data.timestamp && data.timestamp.toDate) {
+                    data.timestamp = data.timestamp.toDate();
+                }
+                adventuresList.push({ id: doc.id, ...data });
+            });
+            // Sort by Date (newest first)
+            adventuresList.sort((a, b) => b.timestamp - a.timestamp);
+            setAdventures(adventuresList);
+        });
+        return () => unsubscribe();
+    }, []);
 
     // Auth Form States
     const [email, setEmail] = useState('');
@@ -128,6 +115,24 @@ const App = () => {
     const [username, setUsername] = useState('');
     const [age, setAge] = useState('');
     const [sex, setSex] = useState('Hombre');
+
+    // Firebase Auth Listener
+    useEffect(() => {
+        const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+            if (currentUser) {
+                setUser({
+                    uid: currentUser.uid,
+                    email: currentUser.email,
+                    username: currentUser.displayName || 'Usuario',
+                });
+                setAuthMode('app');
+            } else {
+                setUser(null);
+                setAuthMode('login');
+            }
+        });
+        return unsubscribe;
+    }, []);
 
     // Profile Edit States
     const [profileImage, setProfileImage] = useState(null);
@@ -141,8 +146,181 @@ const App = () => {
     const [currentProfilePage, setCurrentProfilePage] = useState(0);
 
     // New Adventure State
-    const [newAdventure, setNewAdventure] = useState({ title: '', details: '', location: '', category: 'Ocio', maxParticipants: '' });
+    const [newAdventure, setNewAdventure] = useState({ title: '', details: '', location: '', when: '', category: 'Ocio', maxParticipants: '' });
     const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
+
+    // Map State
+    const [isMapOpen, setIsMapOpen] = useState(false);
+    const [mapRegion, setMapRegion] = useState({
+        latitude: 40.416775,
+        longitude: -3.703790,
+        latitudeDelta: 0.0922,
+        longitudeDelta: 0.0421,
+    });
+    const [tempLocation, setTempLocation] = useState(null);
+
+    // Animation State
+    const [showSuccessAnimation, setShowSuccessAnimation] = useState(false);
+    const successScale = useRef(new Animated.Value(0)).current;
+    const successOpacity = useRef(new Animated.Value(0)).current;
+
+    // Detail View State
+    const [selectedAdventure, setSelectedAdventure] = useState(null);
+    const [selectedUserProfile, setSelectedUserProfile] = useState(null); // Public Profile State
+    const screenHeight = Dimensions.get('window').height;
+    // Start off-screen (bottom)
+    const slideAnim = useRef(new Animated.Value(screenHeight)).current;
+
+    // Animation for Profile Modal
+    const profileSlideAnim = useRef(new Animated.Value(screenHeight)).current;
+
+    useEffect(() => {
+        if (selectedAdventure) {
+            Animated.spring(slideAnim, { toValue: 0, friction: 8, tension: 40, useNativeDriver: true }).start();
+        }
+    }, [selectedAdventure]);
+
+    useEffect(() => {
+        if (selectedUserProfile) {
+            Animated.spring(profileSlideAnim, { toValue: 0, friction: 8, tension: 40, useNativeDriver: true }).start();
+        }
+    }, [selectedUserProfile]);
+
+    const closeModal = () => {
+        Animated.timing(slideAnim, { toValue: screenHeight, duration: 250, useNativeDriver: true }).start(() => setSelectedAdventure(null));
+    };
+
+    const closeProfileModal = () => {
+        Animated.timing(profileSlideAnim, { toValue: screenHeight, duration: 250, useNativeDriver: true }).start(() => setSelectedUserProfile(null));
+    };
+
+    const panResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => true,
+            onMoveShouldSetPanResponder: (_, gestureState) => {
+                // Only capture if moving down significantly
+                return gestureState.dy > 5;
+            },
+            onPanResponderMove: (_, gestureState) => {
+                if (gestureState.dy > 0) {
+                    slideAnim.setValue(gestureState.dy);
+                }
+            },
+            onPanResponderRelease: (_, gestureState) => {
+                if (gestureState.dy > 150 || gestureState.vy > 0.5) {
+                    closeModal();
+                } else {
+                    Animated.spring(slideAnim, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        bounciness: 4 // little bounce
+                    }).start();
+                }
+            },
+        })
+    ).current;
+
+
+
+    const profilePanResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => true,
+            onMoveShouldSetPanResponder: (_, gestureState) => {
+                return gestureState.dy > 5;
+            },
+            onPanResponderMove: (_, gestureState) => {
+                if (gestureState.dy > 0) {
+                    profileSlideAnim.setValue(gestureState.dy);
+                }
+            },
+            onPanResponderRelease: (_, gestureState) => {
+                if (gestureState.dy > 150 || gestureState.vy > 0.5) {
+                    closeProfileModal();
+                } else {
+                    Animated.spring(profileSlideAnim, {
+                        toValue: 0,
+                        useNativeDriver: true,
+                        bounciness: 4
+                    }).start();
+                }
+            },
+        })
+    ).current;
+    const openMap = async () => {
+        let { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+            Alert.alert('Permiso denegado', 'Necesitamos permiso para acceder a tu ubicación');
+            return;
+        }
+
+        let location = await Location.getCurrentPositionAsync({});
+        setMapRegion({
+            ...mapRegion,
+            latitude: location.coords.latitude,
+            longitude: location.coords.longitude,
+        });
+        setIsMapOpen(true);
+    };
+
+    const handleConfirmLocation = async () => {
+        if (tempLocation) {
+            try {
+                let reverseGeocode = await Location.reverseGeocodeAsync({
+                    latitude: tempLocation.latitude,
+                    longitude: tempLocation.longitude
+                });
+
+                if (reverseGeocode.length > 0) {
+                    const address = reverseGeocode[0];
+                    const locationName = `${address.street || address.name || ''}, ${address.city || ''}`;
+                    setNewAdventure(prev => ({ ...prev, location: locationName }));
+                } else {
+                    setNewAdventure(prev => ({ ...prev, location: `${tempLocation.latitude.toFixed(4)}, ${tempLocation.longitude.toFixed(4)}` }));
+                }
+            } catch (error) {
+                setNewAdventure(prev => ({ ...prev, location: `${tempLocation.latitude.toFixed(4)}, ${tempLocation.longitude.toFixed(4)}` }));
+            }
+        }
+        setIsMapOpen(false);
+    };
+
+    // Date Picker State
+    const [date, setDate] = useState(new Date());
+    const [mode, setMode] = useState('date');
+    const [showPicker, setShowPicker] = useState(false);
+
+    const onDateChange = (event, selectedDate) => {
+        const currentDate = selectedDate || date;
+        setShowPicker(Platform.OS === 'ios');
+        setDate(currentDate);
+
+        if (event.type === 'set' || Platform.OS === 'ios') {
+            if (mode === 'date') {
+                setMode('time');
+                // Pequeño delay para que se cierre y abra en Android
+                setTimeout(() => setShowPicker(true), 100);
+            } else {
+                setMode('date');
+                // Formatear fecha: DD/MM/YYYY HH:MM
+                const day = currentDate.getDate().toString().padStart(2, '0');
+                const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
+                const year = currentDate.getFullYear();
+                const hours = currentDate.getHours().toString().padStart(2, '0');
+                const minutes = currentDate.getMinutes().toString().padStart(2, '0');
+                const formatted = `${day}/${month}/${year} ${hours}:${minutes}`;
+                setNewAdventure(prev => ({ ...prev, when: formatted }));
+                if (Platform.OS !== 'ios') setShowPicker(false);
+            }
+        } else {
+            setShowPicker(false);
+            setMode('date');
+        }
+    };
+
+    const showDatepicker = () => {
+        setMode('date');
+        setShowPicker(true);
+    };
 
     const pickImage = async () => {
         let result = await ImagePicker.launchImageLibraryAsync({
@@ -181,17 +359,14 @@ const App = () => {
     const handleLogin = async () => {
         setLoading(true);
         setError(null);
-
-        // Simular login
-        setTimeout(() => {
-            if (email && password) {
-                setUser({ uid: 'local-user', email: email, username: 'Usuario Local' });
-                setAuthMode('app');
-            } else {
-                setError("Introduce cualquier email y contraseña para probar.");
-            }
+        try {
+            await signInWithEmailAndPassword(auth, email, password);
+            // onAuthStateChanged handles state update
+        } catch (err) {
+            setError("Error al iniciar sesión: " + err.message);
+        } finally {
             setLoading(false);
-        }, 1000);
+        }
     };
 
     const handleRegister = async () => {
@@ -203,39 +378,61 @@ const App = () => {
         setLoading(true);
         setError(null);
 
-        // Simular registro
-        setTimeout(() => {
-            setUser({ uid: 'local-user', email, username });
-            setAuthMode('app');
+        try {
+            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+            await updateProfile(userCredential.user, { displayName: username });
+            // onAuthStateChanged handles state update
+            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta ha sido creada.`);
+        } catch (err) {
+            setError("Error al registrarse: " + err.message);
+        } finally {
             setLoading(false);
-            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta local ha sido creada.`);
-        }, 1000);
+        }
     };
 
     const handleLogout = async () => {
-        setUser(null);
-        setAuthMode('login');
-        setEmail('');
-        setPassword('');
+        try {
+            await signOut(auth);
+            setEmail('');
+            setPassword('');
+        } catch (err) {
+            console.error("Error logging out: ", err);
+        }
     };
 
     const handleCreate = async () => {
         if (!user) return;
+
+        // Validation: Max Participants
+        if (newAdventure.maxParticipants) {
+            const limit = parseInt(newAdventure.maxParticipants);
+            if (isNaN(limit) || limit < 2 || limit > 30) {
+                Alert.alert("Límite no válido", "El número de participantes debe estar entre 2 y 30.");
+                return;
+            }
+        }
+
         setLoading(true);
 
-        setTimeout(() => {
-            const newAdv = createAdventureModel(
-                newAdventure.title,
-                newAdventure.details,
-                newAdventure.location,
-                user.uid,
-                newAdventure.category,
-                newAdventure.maxParticipants
-            );
-            setAdventures(prev => [newAdv, ...prev]);
-            setNewAdventure({ title: '', details: '', location: '', category: 'Ocio', maxParticipants: '' });
+        try {
+            await addDoc(collection(db, "adventures"), {
+                title: newAdventure.title,
+                details: newAdventure.details,
+                location: newAdventure.location,
+                when: newAdventure.when,
+                category: newAdventure.category,
+                creatorId: user.username, // Using username as display ID for now
+                timestamp: new Date(),
+                participants: [user.uid],
+                maxParticipants: newAdventure.maxParticipants ? parseInt(newAdventure.maxParticipants) : null
+            });
+            setNewAdventure({ title: '', details: '', location: '', when: '', category: 'Ocio', maxParticipants: '' });
+        } catch (e) {
+            Alert.alert("Error", "No se pudo crear el plan. Inténtalo de nuevo.");
+            console.error(e);
+        } finally {
             setLoading(false);
-        }, 500);
+        }
     };
 
     const handleToggle = useCallback(async (advId, participants, maxParticipants) => {
@@ -247,13 +444,36 @@ const App = () => {
             return;
         }
 
-        const updated = isParticipating
-            ? participants.filter(id => id !== user.uid)
-            : [...participants, user.uid];
+        try {
+            const advRef = doc(db, "adventures", advId);
+            if (isParticipating) {
+                await updateDoc(advRef, {
+                    participants: arrayRemove(user.uid)
+                });
+            } else {
+                await updateDoc(advRef, {
+                    participants: arrayUnion(user.uid)
+                });
 
-        setAdventures(prev => prev.map(adv =>
-            adv.id === advId ? { ...adv, participants: updated } : adv
-        ));
+                // Trigger Success Animation if joining
+                setShowSuccessAnimation(true);
+                Animated.parallel([
+                    Animated.spring(successScale, { toValue: 1, friction: 6, useNativeDriver: true }),
+                    Animated.timing(successOpacity, { toValue: 1, duration: 300, useNativeDriver: true })
+                ]).start();
+
+                // Auto-hide after 2.5 seconds
+                setTimeout(() => {
+                    Animated.parallel([
+                        Animated.timing(successOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+                        Animated.spring(successScale, { toValue: 0, useNativeDriver: true })
+                    ]).start(() => setShowSuccessAnimation(false));
+                }, 2500);
+            }
+        } catch (e) {
+            console.error("Error updating toggle: ", e);
+            Alert.alert("Error", "No se pudo actualizar tu participación.");
+        }
     }, [user]);
 
     // --- VISTAS ---
@@ -520,15 +740,44 @@ const App = () => {
                             </View>
                         </View>
 
-                        <View className="-z-10">
-                            <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Dónde/Cuándo</Text>
-                            <TextInput
-                                value={newAdventure.location}
-                                onChangeText={text => setNewAdventure({ ...newAdventure, location: text })}
-                                placeholder="Mañana, 18h..."
-                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm"
-                            />
+                        <View className="-z-10 flex-row gap-3">
+                            <View className="flex-1">
+                                <Text className="text-xs font-bold text-gray-500 uppercase mb-1" numberOfLines={1}>Ubicacion de la actividad</Text>
+                                <TouchableOpacity
+                                    onPress={openMap}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 justify-center"
+                                    style={{ height: 50 }}
+                                >
+                                    <Text className={newAdventure.location ? "text-sm text-gray-800" : "text-sm text-gray-400"} numberOfLines={1}>
+                                        {newAdventure.location || "¿Dónde?"}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                            <View className="flex-1">
+                                <Text className="text-xs font-bold text-gray-500 uppercase mb-1" numberOfLines={1}>fecha y hora</Text>
+                                <TouchableOpacity
+                                    onPress={showDatepicker}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 justify-center"
+                                    style={{ height: 50 }} // Altura aproximada del TextInput para alinear
+                                >
+                                    <Text className={newAdventure.when ? "text-sm text-gray-800" : "text-sm text-gray-400"}>
+                                        {newAdventure.when || "Elige fecha..."}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
                         </View>
+
+                        {showPicker && (
+                            <DateTimePicker
+                                testID="dateTimePicker"
+                                value={date}
+                                mode={mode}
+                                is24Hour={true}
+                                display="default"
+                                onChange={onDateChange}
+                            />
+                        )}
+
 
                         <View className="-z-10">
                             <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Detalles</Text>
@@ -575,7 +824,11 @@ const App = () => {
 
                         return (
                             <View key={item.id} className="bg-white rounded-2xl shadow-sm overflow-hidden border border-gray-100 flex flex-col mb-4">
-                                <View className="p-5 flex-grow">
+                                <TouchableOpacity
+                                    className="p-5 flex-grow"
+                                    onPress={() => setSelectedAdventure(item)}
+                                    activeOpacity={0.7}
+                                >
                                     <View className="flex-row justify-between items-start mb-2">
                                         <View className="bg-teal-50 px-2 py-1 rounded-md">
                                             <Text className="text-xs font-bold tracking-wider uppercase text-teal-600">
@@ -598,10 +851,10 @@ const App = () => {
                                         </View>
                                         <View className="flex-row items-center">
                                             <Icons.Calendar />
-                                            <Text className="text-xs text-gray-500">{item.timestamp.toLocaleDateString()}</Text>
+                                            <Text className="text-xs text-gray-500">{item.when || item.timestamp.toLocaleDateString()}</Text>
                                         </View>
                                     </View>
-                                </View>
+                                </TouchableOpacity>
 
                                 <View className="bg-gray-50 px-5 py-3 border-t border-gray-100 flex-row justify-between items-center">
                                     <View className="flex-row items-center">
@@ -615,17 +868,17 @@ const App = () => {
                                         onPress={() => handleToggle(item.id, item.participants, item.maxParticipants)}
                                         disabled={loading || (!joined && isFull)}
                                         className={`px-5 py-2 rounded-xl ${joined
-                                                ? 'bg-white border-2 border-rose-500'
-                                                : isFull
-                                                    ? 'bg-gray-300'
-                                                    : 'bg-indigo-600 shadow-lg shadow-indigo-200'
+                                            ? 'bg-white border-2 border-rose-500'
+                                            : isFull
+                                                ? 'bg-gray-300'
+                                                : 'bg-indigo-600 shadow-lg shadow-indigo-200'
                                             }`}
                                     >
                                         <Text className={`text-sm font-bold ${joined
-                                                ? 'text-rose-500'
-                                                : isFull
-                                                    ? 'text-gray-500'
-                                                    : 'text-white'
+                                            ? 'text-rose-500'
+                                            : isFull
+                                                ? 'text-gray-500'
+                                                : 'text-white'
                                             }`}>
                                             {joined ? 'Me bajo' : isFull ? 'Completo' : 'Me apunto'}
                                         </Text>
@@ -680,8 +933,266 @@ const App = () => {
                         </View>
                     </TouchableOpacity>
                 </Modal>
-            </View>
-        </ScrollView>
+
+                {/* Map Picker Modal */}
+                <Modal
+                    animationType="slide"
+                    transparent={false}
+                    visible={isMapOpen}
+                    onRequestClose={() => setIsMapOpen(false)}
+                >
+                    <View className="flex-1 relative">
+                        <MapView
+                            style={{ flex: 1 }}
+                            region={mapRegion}
+                            onRegionChangeComplete={setMapRegion}
+                            onPress={(e) => setTempLocation(e.nativeEvent.coordinate)}
+                        >
+                            {tempLocation && <Marker coordinate={tempLocation} />}
+                        </MapView>
+
+                        <View className="absolute top-12 left-4 right-4 flex-row justify-between z-10">
+                            <TouchableOpacity
+                                onPress={() => setIsMapOpen(false)}
+                                className="bg-white p-3 rounded-full shadow-lg"
+                            >
+                                <Text className="font-bold text-gray-800">Cancelar</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        <View className="absolute bottom-10 left-4 right-4">
+                            <TouchableOpacity
+                                onPress={handleConfirmLocation}
+                                disabled={!tempLocation}
+                                className={`py-4 rounded-xl shadow-lg flex-row justify-center items-center ${tempLocation ? 'bg-indigo-600' : 'bg-gray-400'}`}
+                            >
+                                <Text className="text-white font-bold text-lg">Confirmar Ubicación</Text>
+                            </TouchableOpacity>
+                        </View>
+
+                        {!tempLocation && (
+                            <View className="absolute top-1/2 left-0 right-0 items-center pointer-events-none">
+                                <View className="bg-black/50 px-4 py-2 rounded-full">
+                                    <Text className="text-white font-bold">Toca el mapa para elegir</Text>
+                                </View>
+                            </View>
+                        )}
+                    </View>
+                </Modal>
+
+                {/* Plan Detail Modal */}
+                <Modal
+                    animationType="fade"
+                    transparent={true}
+                    visible={!!selectedAdventure}
+                    onRequestClose={closeModal}
+                >
+                    <TouchableOpacity
+                        className="flex-1 bg-black/50 justify-end"
+                        activeOpacity={1}
+                        onPress={closeModal}
+                    >
+                        <TouchableWithoutFeedback>
+                            <Animated.View
+                                className="bg-white rounded-t-3xl h-[85%] p-6"
+                                style={{ transform: [{ translateY: slideAnim }] }}
+                            >
+                                <View className="items-center mb-4 py-2" {...panResponder.panHandlers}>
+                                    <View className="w-16 h-1.5 bg-gray-300 rounded-full" />
+                                </View>
+
+                                <ScrollView showsVerticalScrollIndicator={false}>
+                                    {selectedAdventure && (
+                                        <>
+                                            <View className="flex-row justify-between items-start mb-4">
+                                                <View className="bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100">
+                                                    <Text className="text-xs font-bold uppercase text-indigo-600">
+                                                        {selectedAdventure.category}
+                                                    </Text>
+                                                </View>
+                                            </View>
+
+                                            <Text className="text-3xl font-black text-gray-800 mb-6 leading-tight">
+                                                {selectedAdventure.title}
+                                            </Text>
+
+                                            <View className="space-y-6">
+                                                {/* Creator Info */}
+                                                <TouchableOpacity
+                                                    onPress={() => setSelectedUserProfile({ id: selectedAdventure.creatorId, name: selectedAdventure.creatorId })}
+                                                    className="flex-row items-center bg-gray-50 p-4 rounded-xl border border-gray-100 active:bg-gray-100"
+                                                >
+                                                    <View className="w-12 h-12 bg-gray-200 rounded-full items-center justify-center mr-4 border-2 border-white">
+                                                        <Icons.Profile className="text-gray-400" />
+                                                    </View>
+                                                    <View>
+                                                        <Text className="text-xs text-gray-500 uppercase font-bold">Organizado por</Text>
+                                                        <Text className="text-base font-bold text-gray-800">@{selectedAdventure.creatorId}</Text>
+                                                        <Text className="text-xs text-indigo-500 font-bold mt-0.5">Ver perfil completo</Text>
+                                                    </View>
+                                                </TouchableOpacity>
+
+                                                {/* Time & Location */}
+                                                <View className="flex-row space-x-4">
+                                                    <View className="flex-1 bg-blue-50 p-4 rounded-xl border border-blue-100">
+                                                        <Icons.Calendar />
+                                                        <Text className="text-xs text-blue-500 font-bold mt-2 uppercase">Cuándo</Text>
+                                                        <Text className="text-gray-800 font-bold">
+                                                            {selectedAdventure.when || selectedAdventure.timestamp.toLocaleDateString()}
+                                                        </Text>
+                                                    </View>
+                                                    <View className="flex-1 bg-teal-50 p-4 rounded-xl border border-teal-100">
+                                                        <Icons.MapPin />
+                                                        <Text className="text-xs text-teal-600 font-bold mt-2 uppercase">Dónde</Text>
+                                                        <Text className="text-gray-800 font-bold">
+                                                            {selectedAdventure.location || "Por definir"}
+                                                        </Text>
+                                                    </View>
+                                                </View>
+
+                                                {/* Description */}
+                                                <View>
+                                                    <Text className="text-lg font-bold text-gray-800 mb-2">¿De qué va el plan?</Text>
+                                                    <Text className="text-gray-600 text-base leading-relaxed">
+                                                        {selectedAdventure.details}
+                                                    </Text>
+                                                </View>
+
+                                                {/* Participants */}
+                                                <View>
+                                                    <View className="flex-row justify-between items-center mb-3">
+                                                        <Text className="text-lg font-bold text-gray-800">Apuntados</Text>
+                                                        <View className="bg-gray-100 px-2 py-1 rounded-full">
+                                                            <Text className="text-xs font-bold text-gray-600">
+                                                                {selectedAdventure.participants.length}
+                                                                {selectedAdventure.maxParticipants ? ` / ${selectedAdventure.maxParticipants}` : ''}
+                                                            </Text>
+                                                        </View>
+                                                    </View>
+                                                    <View className="flex-row flex-wrap gap-2">
+                                                        {selectedAdventure.participants.map((pid, idx) => (
+                                                            <View key={pid + idx} className="bg-gray-100 px-3 py-1.5 rounded-full border border-gray-200">
+                                                                <Text className="text-xs font-bold text-gray-600">
+                                                                    {pid === user?.uid ? 'Tú' : pid}
+                                                                </Text>
+                                                            </View>
+                                                        ))}
+                                                    </View>
+                                                </View>
+                                            </View>
+                                        </>
+                                    )}
+                                </ScrollView>
+                            </Animated.View>
+                        </TouchableWithoutFeedback>
+                    </TouchableOpacity>
+                </Modal>
+                {/* Public Profile Modal */}
+                <Modal
+                    animationType="fade"
+                    transparent={true}
+                    visible={!!selectedUserProfile}
+                    onRequestClose={closeProfileModal}
+                >
+                    <TouchableOpacity
+                        className="flex-1 bg-black/50 justify-end"
+                        activeOpacity={1}
+                        onPress={closeProfileModal}
+                    >
+                        <TouchableWithoutFeedback>
+                            <Animated.View
+                                className="bg-white rounded-t-3xl h-[85%] p-6"
+                                style={{ transform: [{ translateY: profileSlideAnim }] }}
+                            >
+                                {/* Drag Handle */}
+                                <View className="items-center mb-0 py-2" {...profilePanResponder.panHandlers}>
+                                    <View className="w-16 h-1.5 bg-gray-300 rounded-full" />
+                                </View>
+
+                                {/* Top Right Action Button */}
+                                <View className="absolute top-6 right-6 z-10">
+                                    <TouchableOpacity
+                                        className="bg-indigo-600 px-5 py-2.5 rounded-full shadow-lg shadow-indigo-200"
+                                        onPress={() => Alert.alert('Solicitud enviada', 'Has enviado una solicitud de seguimiento.')}
+                                    >
+                                        <Text className="text-white font-bold text-sm">Seguir</Text>
+                                    </TouchableOpacity>
+                                </View>
+
+                                <ScrollView showsVerticalScrollIndicator={false} className="mt-4">
+                                    {selectedUserProfile && (
+                                        <View className="items-center">
+                                            <View className="w-24 h-24 bg-gray-200 rounded-full items-center justify-center mb-4 border-4 border-white shadow-sm">
+                                                <Icons.Profile className="w-12 h-12 text-gray-400" />
+                                            </View>
+
+                                            <Text className="text-2xl font-black text-gray-800 mb-1">@{selectedUserProfile.name}</Text>
+                                            <View className="bg-teal-50 px-3 py-1 rounded-full mb-6">
+                                                <Text className="text-teal-600 font-bold text-xs uppercase tracking-wide">Usuario Verificado</Text>
+                                            </View>
+
+                                            <View className="flex-row gap-8 mb-8">
+                                                <View className="items-center">
+                                                    <Text className="text-xl font-bold text-gray-800">23</Text>
+                                                    <Text className="text-gray-500 text-xs uppercase">Planes</Text>
+                                                </View>
+                                                <View className="items-center">
+                                                    <Text className="text-xl font-bold text-gray-800">142</Text>
+                                                    <Text className="text-gray-500 text-xs uppercase">Seguidores</Text>
+                                                </View>
+                                                <View className="items-center">
+                                                    <Text className="text-xl font-bold text-gray-800">89</Text>
+                                                    <Text className="text-gray-500 text-xs uppercase">Siguiendo</Text>
+                                                </View>
+                                            </View>
+
+                                            <View className="w-full bg-gray-50 p-5 rounded-2xl mb-6">
+                                                <Text className="text-xs font-bold text-gray-500 uppercase mb-3">Sobre mí</Text>
+                                                <Text className="text-gray-700 leading-relaxed">
+                                                    Me encanta organizar planes de deporte y salidas culturales. Siempre dispuesto a conocer gente nueva en Madrid. ¡Apúntate a mis planes! ✌️
+                                                </Text>
+                                            </View>
+
+                                            <View className="w-full">
+                                                <Text className="text-xs font-bold text-gray-500 uppercase mb-3">Intereses</Text>
+                                                <View className="flex-row flex-wrap gap-2">
+                                                    {['Deporte', 'Montaña', 'Cine', 'Viajar', 'Fotografía'].map(tag => (
+                                                        <View key={tag} className="bg-white border border-gray-200 px-4 py-2 rounded-full">
+                                                            <Text className="text-gray-600 font-medium text-sm">{tag}</Text>
+                                                        </View>
+                                                    ))}
+                                                </View>
+                                            </View>
+                                        </View>
+                                    )}
+                                </ScrollView>
+                            </Animated.View>
+                        </TouchableWithoutFeedback>
+                    </TouchableOpacity>
+                </Modal>
+
+                {/* Success Animation Modal */}
+                {showSuccessAnimation && (
+                    <View className="absolute inset-0 z-50 justify-center items-center bg-black/60">
+                        <Animated.View
+                            className="bg-white p-8 rounded-3xl items-center shadow-2xl mx-10"
+                            style={{
+                                opacity: successOpacity,
+                                transform: [{ scale: successScale }]
+                            }}
+                        >
+                            <Text className="text-6xl mb-4">😄</Text>
+                            <Text className="text-gray-800 text-xl font-bold text-center mb-2">
+                                Felicidades te has apuntado al plan
+                            </Text>
+                            <Text className="text-indigo-600 text-3xl font-black text-center tracking-tighter">
+                                Yaaaavoooy
+                            </Text>
+                        </Animated.View>
+                    </View>
+                )}
+            </View >
+        </ScrollView >
     );
 
     const renderPlaceholder = (title, icon) => (
