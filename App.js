@@ -2,12 +2,10 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, ScrollView, StatusBar, ActivityIndicator, Alert, Image, Modal, Platform, Animated, Dimensions, PanResponder } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
-import { styled } from 'nativewind';
+import { styled, useColorScheme } from 'nativewind';
 import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { auth, db } from './firebaseConfig';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile } from 'firebase/auth';
-import { collection, addDoc, getDocs, onSnapshot, updateDoc, doc, arrayUnion, arrayRemove } from 'firebase/firestore';
+
 import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
 
@@ -89,24 +87,35 @@ const App = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
-    // Fetch Adventures Realtime
+    // Initial Mock Data
     useEffect(() => {
-        const q = collection(db, "adventures");
-        const unsubscribe = onSnapshot(q, (querySnapshot) => {
-            const adventuresList = [];
-            querySnapshot.forEach((doc) => {
-                const data = doc.data();
-                // Convert Firestore Timestamp to Date object if needed
-                if (data.timestamp && data.timestamp.toDate) {
-                    data.timestamp = data.timestamp.toDate();
-                }
-                adventuresList.push({ id: doc.id, ...data });
-            });
-            // Sort by Date (newest first)
-            adventuresList.sort((a, b) => b.timestamp - a.timestamp);
-            setAdventures(adventuresList);
-        });
-        return () => unsubscribe();
+        const mockAdventures = [
+            {
+                id: '1',
+                title: 'Partido de Pádel',
+                details: 'Buscamos 2 personas nivel medio para partido este jueves.',
+                location: 'Padel Madrid Center',
+                when: '14/12/2023 18:00',
+                category: 'Deporte',
+                creatorId: 'Carlos',
+                timestamp: new Date(),
+                participants: ['user1', 'user2'],
+                maxParticipants: 4
+            },
+            {
+                id: '2',
+                title: 'Cine: Dune 2',
+                details: 'Vamos a ver el estreno. Quedamos antes para tomar algo.',
+                location: 'Cines Callao',
+                when: '15/12/2023 20:00',
+                category: 'Cine',
+                creatorId: 'Ana',
+                timestamp: new Date(Date.now() - 86400000),
+                participants: ['user3'],
+                maxParticipants: null
+            }
+        ];
+        setAdventures(mockAdventures);
     }, []);
 
     // Auth Form States
@@ -115,24 +124,6 @@ const App = () => {
     const [username, setUsername] = useState('');
     const [age, setAge] = useState('');
     const [sex, setSex] = useState('Hombre');
-
-    // Firebase Auth Listener
-    useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-            if (currentUser) {
-                setUser({
-                    uid: currentUser.uid,
-                    email: currentUser.email,
-                    username: currentUser.displayName || 'Usuario',
-                });
-                setAuthMode('app');
-            } else {
-                setUser(null);
-                setAuthMode('login');
-            }
-        });
-        return unsubscribe;
-    }, []);
 
     // Profile Edit States
     const [profileImage, setProfileImage] = useState(null);
@@ -166,12 +157,9 @@ const App = () => {
 
     // Detail View State
     const [selectedAdventure, setSelectedAdventure] = useState(null);
-    const [selectedUserProfile, setSelectedUserProfile] = useState(null); // Public Profile State
+    const [selectedUserProfile, setSelectedUserProfile] = useState(null);
     const screenHeight = Dimensions.get('window').height;
-    // Start off-screen (bottom)
     const slideAnim = useRef(new Animated.Value(screenHeight)).current;
-
-    // Animation for Profile Modal
     const profileSlideAnim = useRef(new Animated.Value(screenHeight)).current;
 
     useEffect(() => {
@@ -198,7 +186,6 @@ const App = () => {
         PanResponder.create({
             onStartShouldSetPanResponder: () => true,
             onMoveShouldSetPanResponder: (_, gestureState) => {
-                // Only capture if moving down significantly
                 return gestureState.dy > 5;
             },
             onPanResponderMove: (_, gestureState) => {
@@ -213,14 +200,12 @@ const App = () => {
                     Animated.spring(slideAnim, {
                         toValue: 0,
                         useNativeDriver: true,
-                        bounciness: 4 // little bounce
+                        bounciness: 4
                     }).start();
                 }
             },
         })
     ).current;
-
-
 
     const profilePanResponder = useRef(
         PanResponder.create({
@@ -246,6 +231,7 @@ const App = () => {
             },
         })
     ).current;
+
     const openMap = async () => {
         let { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
@@ -297,11 +283,9 @@ const App = () => {
         if (event.type === 'set' || Platform.OS === 'ios') {
             if (mode === 'date') {
                 setMode('time');
-                // Pequeño delay para que se cierre y abra en Android
                 setTimeout(() => setShowPicker(true), 100);
             } else {
                 setMode('date');
-                // Formatear fecha: DD/MM/YYYY HH:MM
                 const day = currentDate.getDate().toString().padStart(2, '0');
                 const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
                 const year = currentDate.getFullYear();
@@ -337,9 +321,7 @@ const App = () => {
 
     const handleSaveProfile = async () => {
         if (!user) return;
-
         const currentHobby = hobby === 'Otro' ? customHobby : hobby;
-
         if (currentHobby && !savedHobbies.includes(currentHobby)) {
             if (savedHobbies.length >= 15) {
                 Alert.alert("Límite alcanzado", "No puedes añadir más de 15 hobbies.");
@@ -348,25 +330,25 @@ const App = () => {
             setSavedHobbies([...savedHobbies, currentHobby]);
         }
         setLoading(true);
-
-        // Simular guardado
         setTimeout(() => {
             setLoading(false);
-            Alert.alert("Perfil Actualizado", "Los cambios se han guardado en tu sesión local.");
+            Alert.alert("Perfil Actualizado", "Los cambios se han guardado en local (no persistente).");
         }, 1000);
     };
 
     const handleLogin = async () => {
         setLoading(true);
         setError(null);
-        try {
-            await signInWithEmailAndPassword(auth, email, password);
-            // onAuthStateChanged handles state update
-        } catch (err) {
-            setError("Error al iniciar sesión: " + err.message);
-        } finally {
+        // Simulate Login
+        setTimeout(() => {
+            setUser({
+                uid: 'mock-user-id',
+                email: email || 'demo@yavoy.com',
+                username: 'Usuario Demo',
+            });
+            setAuthMode('app');
             setLoading(false);
-        }
+        }, 1000);
     };
 
     const handleRegister = async () => {
@@ -374,36 +356,30 @@ const App = () => {
             setError("Por favor completa todos los campos");
             return;
         }
-
         setLoading(true);
         setError(null);
-
-        try {
-            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-            await updateProfile(userCredential.user, { displayName: username });
-            // onAuthStateChanged handles state update
-            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta ha sido creada.`);
-        } catch (err) {
-            setError("Error al registrarse: " + err.message);
-        } finally {
+        // Simulate Register
+        setTimeout(() => {
+            setUser({
+                uid: 'mock-user-id-' + Date.now(),
+                email: email,
+                username: username,
+            });
+            setAuthMode('app');
             setLoading(false);
-        }
+            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta local ha sido creada.`);
+        }, 1000);
     };
 
     const handleLogout = async () => {
-        try {
-            await signOut(auth);
-            setEmail('');
-            setPassword('');
-        } catch (err) {
-            console.error("Error logging out: ", err);
-        }
+        setUser(null);
+        setAuthMode('login');
+        setEmail('');
+        setPassword('');
     };
 
     const handleCreate = async () => {
         if (!user) return;
-
-        // Validation: Max Participants
         if (newAdventure.maxParticipants) {
             const limit = parseInt(newAdventure.maxParticipants);
             if (isNaN(limit) || limit < 2 || limit > 30) {
@@ -413,26 +389,25 @@ const App = () => {
         }
 
         setLoading(true);
-
-        try {
-            await addDoc(collection(db, "adventures"), {
+        // Simulate Database Create
+        setTimeout(() => {
+            const newAdv = {
+                id: Date.now().toString(),
                 title: newAdventure.title,
                 details: newAdventure.details,
                 location: newAdventure.location,
                 when: newAdventure.when,
                 category: newAdventure.category,
-                creatorId: user.username, // Using username as display ID for now
+                creatorId: user.username,
                 timestamp: new Date(),
                 participants: [user.uid],
                 maxParticipants: newAdventure.maxParticipants ? parseInt(newAdventure.maxParticipants) : null
-            });
+            };
+            setAdventures(prev => [newAdv, ...prev]);
             setNewAdventure({ title: '', details: '', location: '', when: '', category: 'Ocio', maxParticipants: '' });
-        } catch (e) {
-            Alert.alert("Error", "No se pudo crear el plan. Inténtalo de nuevo.");
-            console.error(e);
-        } finally {
             setLoading(false);
-        }
+            // Switch to discover tab? optional
+        }, 500);
     };
 
     const handleToggle = useCallback(async (advId, participants, maxParticipants) => {
@@ -444,36 +419,37 @@ const App = () => {
             return;
         }
 
-        try {
-            const advRef = doc(db, "adventures", advId);
-            if (isParticipating) {
-                await updateDoc(advRef, {
-                    participants: arrayRemove(user.uid)
-                });
-            } else {
-                await updateDoc(advRef, {
-                    participants: arrayUnion(user.uid)
-                });
+        // Optimistic UI Update for Local State
+        setAdventures(prevAdventures => {
+            return prevAdventures.map(adv => {
+                if (adv.id === advId) {
+                    let newParticipants;
+                    if (isParticipating) {
+                        newParticipants = adv.participants.filter(p => p !== user.uid);
+                    } else {
+                        newParticipants = [...adv.participants, user.uid];
+                    }
+                    return { ...adv, participants: newParticipants };
+                }
+                return adv;
+            });
+        });
 
-                // Trigger Success Animation if joining
-                setShowSuccessAnimation(true);
+        if (!isParticipating) {
+            // Trigger Success Animation
+            setShowSuccessAnimation(true);
+            Animated.parallel([
+                Animated.spring(successScale, { toValue: 1, friction: 6, useNativeDriver: true }),
+                Animated.timing(successOpacity, { toValue: 1, duration: 300, useNativeDriver: true })
+            ]).start();
+            setTimeout(() => {
                 Animated.parallel([
-                    Animated.spring(successScale, { toValue: 1, friction: 6, useNativeDriver: true }),
-                    Animated.timing(successOpacity, { toValue: 1, duration: 300, useNativeDriver: true })
-                ]).start();
-
-                // Auto-hide after 2.5 seconds
-                setTimeout(() => {
-                    Animated.parallel([
-                        Animated.timing(successOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
-                        Animated.spring(successScale, { toValue: 0, useNativeDriver: true })
-                    ]).start(() => setShowSuccessAnimation(false));
-                }, 2500);
-            }
-        } catch (e) {
-            console.error("Error updating toggle: ", e);
-            Alert.alert("Error", "No se pudo actualizar tu participación.");
+                    Animated.timing(successOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+                    Animated.spring(successScale, { toValue: 0, useNativeDriver: true })
+                ]).start(() => setShowSuccessAnimation(false));
+            }, 2500);
         }
+
     }, [user]);
 
     // --- VISTAS ---
@@ -1196,11 +1172,98 @@ const App = () => {
     );
 
     const renderPlaceholder = (title, icon) => (
-        <View className="flex-1 justify-center items-center bg-slate-50">
+        <View className="flex-1 justify-center items-center bg-slate-50 dark:bg-slate-950">
             <Text className="text-6xl mb-4">{icon}</Text>
-            <Text className="text-2xl font-bold text-gray-800">{title}</Text>
-            <Text className="text-gray-500 mt-2">Próximamente...</Text>
+            <Text className="text-2xl font-bold text-gray-800 dark:text-white">{title}</Text>
+            <Text className="text-gray-500 dark:text-gray-400 mt-2">Próximamente...</Text>
         </View>
+    );
+
+    const { colorScheme, toggleColorScheme } = useColorScheme();
+
+    const renderSettings = () => (
+        <ScrollView className="flex-1 bg-slate-50 dark:bg-slate-900">
+            <View className="p-6 space-y-6">
+
+                {/* Account Section */}
+                <View className="bg-white dark:bg-slate-800 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-slate-700">
+                    <Text className="text-sm font-bold text-gray-400 dark:text-gray-500 uppercase mb-4">Mi Cuenta</Text>
+
+                    <View className="flex-row items-center mb-6">
+                        <View className="w-16 h-16 bg-indigo-100 rounded-full items-center justify-center mr-4">
+                            {user?.photoURL ? (
+                                <Image source={{ uri: user.photoURL }} className="w-full h-full rounded-full" />
+                            ) : (
+                                <Text className="text-2xl">👤</Text>
+                            )}
+                        </View>
+                        <View>
+                            <Text className="text-xl font-bold text-gray-800 dark:text-white">{user?.username || 'Invitado'}</Text>
+                            <Text className="text-gray-500 dark:text-gray-400">{user?.email || 'Sin correo'}</Text>
+                        </View>
+                    </View>
+
+                    <TouchableOpacity
+                        onPress={() => setCurrentTab('profile')}
+                        className="bg-gray-50 dark:bg-slate-700 p-3 rounded-xl flex-row justify-between items-center"
+                    >
+                        <Text className="text-gray-700 dark:text-gray-200 font-medium">Editar Perfil</Text>
+                        <Icons.ChevronDown />
+                    </TouchableOpacity>
+                </View>
+
+                {/* Preferences Section */}
+                <View className="bg-white dark:bg-slate-800 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-slate-700">
+                    <Text className="text-sm font-bold text-gray-400 dark:text-gray-500 uppercase mb-4">Preferencias</Text>
+
+                    <View className="flex-row justify-between items-center mb-4 border-b border-gray-50 dark:border-slate-700 pb-4">
+                        <View className="flex-row items-center">
+                            <Text className="text-2xl mr-3">🌙</Text>
+                            <View>
+                                <Text className="text-base font-bold text-gray-800 dark:text-white">Modo Oscuro</Text>
+                                <Text className="text-xs text-gray-500 dark:text-gray-400">Cambia el aspecto de la app</Text>
+                            </View>
+                        </View>
+                        <TouchableOpacity
+                            onPress={toggleColorScheme}
+                            className={`w-12 h-7 rounded-full justify-center px-1 ${colorScheme === 'dark' ? 'bg-indigo-500' : 'bg-gray-300'}`}
+                        >
+                            <View className={`w-5 h-5 bg-white rounded-full shadow-sm transform transition-all ${colorScheme === 'dark' ? 'translate-x-5' : 'translate-x-0'}`} />
+                        </TouchableOpacity>
+                    </View>
+
+                    <TouchableOpacity
+                        onPress={() => Alert.alert('Privacidad', 'Aquí se mostrarían las políticas de privacidad y términos de servicio.')}
+                        className="flex-row items-center py-2"
+                    >
+                        <Text className="text-2xl mr-3">🔒</Text>
+                        <Text className="text-base font-bold text-gray-800 dark:text-white">Política y Privacidad</Text>
+                    </TouchableOpacity>
+                </View>
+
+                {/* Logout Button */}
+                <TouchableOpacity
+                    onPress={() => {
+                        Alert.alert(
+                            "Cerrar Sesión",
+                            "¿Estás seguro que quieres salir?",
+                            [
+                                { text: "Cancelar", style: "cancel" },
+                                { text: "Salir", style: "destructive", onPress: handleLogout }
+                            ]
+                        );
+                    }}
+                    className="bg-rose-50 dark:bg-rose-900/20 p-4 rounded-2xl border border-rose-100 dark:border-rose-800 flex-row justify-center items-center mt-4"
+                >
+                    <Icons.Logout />
+                    <Text className="text-rose-600 dark:text-rose-400 font-bold ml-2">Cerrar Sesión</Text>
+                </TouchableOpacity>
+
+                <View className="items-center mt-6">
+                    <Text className="text-xs text-gray-400">Yavoy v1.0.0</Text>
+                </View>
+            </View>
+        </ScrollView>
     );
 
     // --- PANTALLAS PRINCIPALES ---
@@ -1296,46 +1359,46 @@ const App = () => {
             <StatusBar barStyle="dark-content" />
 
             {/* Header */}
-            <View className="bg-white border-b border-gray-200 px-4 py-3 shadow-sm z-50">
+            <View className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 px-4 py-3 shadow-sm z-50">
                 <View className="flex-row justify-between items-center">
                     <View className="flex-row items-center space-x-2">
                         <Image
                             source={require('./assets/logo.png')}
                             style={{ width: 32, height: 32, borderRadius: 8 }}
                         />
-                        <Text className="text-2xl font-black tracking-tighter text-gray-800 ml-2">Yavoy</Text>
+                        <Text className="text-2xl font-black tracking-tighter text-gray-800 dark:text-white ml-2">Yavoy</Text>
                     </View>
-                    <TouchableOpacity onPress={handleLogout} className="bg-gray-100 p-2 rounded-full">
+                    <TouchableOpacity onPress={handleLogout} className="bg-gray-100 dark:bg-slate-800 p-2 rounded-full">
                         <Icons.Logout />
                     </TouchableOpacity>
                 </View>
             </View>
 
             {/* Content Area */}
-            <View className="flex-1">
+            <View className="flex-1 bg-slate-50 dark:bg-slate-950">
                 {currentTab === 'discover' && renderDiscover()}
                 {currentTab === 'profile' && renderProfile()}
-                {currentTab === 'settings' && renderPlaceholder('Ajustes', '⚙️')}
+                {currentTab === 'settings' && renderSettings()}
                 {currentTab === 'messages' && renderPlaceholder('Mensajes', '💬')}
             </View>
 
             {/* Bottom Navigation Bar */}
-            <View className="bg-white border-t border-gray-200 flex-row justify-around items-center pb-6 pt-3 h-[10%]">
+            <View className="bg-white dark:bg-slate-900 border-t border-gray-200 dark:border-slate-800 flex-row justify-around items-center pb-6 pt-3 h-[10%]">
                 <TouchableOpacity onPress={() => setCurrentTab('discover')} className="items-center">
                     <Icons.Discover active={currentTab === 'discover'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'discover' ? 'text-indigo-600 font-bold' : 'text-gray-400'}`}>Descubre</Text>
+                    <Text className={`text-xs mt-1 ${currentTab === 'discover' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Descubre</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setCurrentTab('messages')} className="items-center">
                     <Icons.Messages active={currentTab === 'messages'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'messages' ? 'text-indigo-600 font-bold' : 'text-gray-400'}`}>Mensajes</Text>
+                    <Text className={`text-xs mt-1 ${currentTab === 'messages' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Mensajes</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setCurrentTab('profile')} className="items-center">
                     <Icons.Profile active={currentTab === 'profile'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'profile' ? 'text-indigo-600 font-bold' : 'text-gray-400'}`}>Perfil</Text>
+                    <Text className={`text-xs mt-1 ${currentTab === 'profile' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Perfil</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setCurrentTab('settings')} className="items-center">
                     <Icons.Settings active={currentTab === 'settings'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'settings' ? 'text-indigo-600 font-bold' : 'text-gray-400'}`}>Ajustes</Text>
+                    <Text className={`text-xs mt-1 ${currentTab === 'settings' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Ajustes</Text>
                 </TouchableOpacity>
             </View>
         </SafeAreaView>
