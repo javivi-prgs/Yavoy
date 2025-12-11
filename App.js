@@ -4,8 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { styled, useColorScheme } from 'nativewind';
 const StyledSafeAreaView = styled(SafeAreaView);
-import { auth } from './firebaseConfig';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile } from 'firebase/auth';
+import { auth, db } from './firebaseConfig';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile, sendEmailVerification } from 'firebase/auth';
+import { collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, doc, updateDoc, arrayUnion, arrayRemove, where, deleteDoc, setDoc, getDoc } from 'firebase/firestore';
 
 
 import * as ImagePicker from 'expo-image-picker';
@@ -17,6 +18,16 @@ import * as Location from 'expo-location';
 
 // Iconos (SVG)
 const Icons = {
+    Search: () => (
+        <Svg className="h-5 w-5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+        </Svg>
+    ),
+    Clock: () => (
+        <Svg className="h-4 w-4 mr-1 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </Svg>
+    ),
     MapPin: () => (
         <Svg className="h-4 w-4 mr-1 text-teal-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" />
@@ -79,6 +90,11 @@ const Icons = {
         <Svg className="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
         </Svg>
+    ),
+    MyPlans: ({ active }) => (
+        <Svg className={`h-6 w-6 ${active ? 'text-indigo-600' : 'text-gray-400'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+        </Svg>
     )
 };
 
@@ -128,8 +144,16 @@ const App = () => {
     const [password, setPassword] = useState('');
     const [username, setUsername] = useState('');
     const [age, setAge] = useState('');
-    const [sex, setSex] = useState('Hombre');
-
+    const [sex, setSex] = useState('Hombre'); // Hombre, Mujer, Otro
+    const [messages, setMessages] = useState([]); // Mock messages
+    const [plans, setPlans] = useState([]); // Plans from Firestore
+    const [isCreateModalVisible, setCreateModalVisible] = useState(false);
+    const [newPlanTitle, setNewPlanTitle] = useState('');
+    const [newPlanDesc, setNewPlanDesc] = useState('');
+    const [newPlanDate, setNewPlanDate] = useState(new Date());
+    const [newPlanMaxParticipants, setNewPlanMaxParticipants] = useState('');
+    const [newPlanCategory, setNewPlanCategory] = useState(HOBBIES[0]);
+    const [showDatePicker, setShowDatePicker] = useState(false);
     // Profile Edit States
     const [profileImage, setProfileImage] = useState(null);
     const [firstName, setFirstName] = useState('');
@@ -141,9 +165,50 @@ const App = () => {
     const [savedHobbies, setSavedHobbies] = useState([]);
     const [currentProfilePage, setCurrentProfilePage] = useState(0);
 
-    // New Adventure State
     const [newAdventure, setNewAdventure] = useState({ title: '', details: '', location: '', when: '', category: 'Ocio', maxParticipants: '' });
     const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
+
+    // Chat State
+    const [selectedChatPlan, setSelectedChatPlan] = useState(null);
+    const [chatMessages, setChatMessages] = useState([]);
+    const [chatInput, setChatInput] = useState('');
+    const scrollViewRef = useRef();
+
+    useEffect(() => {
+        if (!selectedChatPlan) return;
+
+        const q = query(
+            collection(db, "plans", selectedChatPlan.id, "messages"),
+            orderBy("createdAt", "asc")
+        );
+
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+            const msgs = snapshot.docs.map(doc => ({
+                id: doc.id,
+                ...doc.data()
+            }));
+            setChatMessages(msgs);
+        });
+
+        return unsubscribe;
+    }, [selectedChatPlan]);
+
+    const handleSendMessage = async () => {
+        if (!chatInput.trim() || !user || !selectedChatPlan) return;
+
+        try {
+            await addDoc(collection(db, "plans", selectedChatPlan.id, "messages"), {
+                text: chatInput,
+                senderId: user.uid,
+                senderName: user.username,
+                createdAt: serverTimestamp()
+            });
+            setChatInput('');
+        } catch (error) {
+            console.error("Error sending message:", error);
+            Alert.alert("Error", "No se pudo enviar el mensaje");
+        }
+    };
 
     // Map State
     const [isMapOpen, setIsMapOpen] = useState(false);
@@ -326,19 +391,53 @@ const App = () => {
 
     const handleSaveProfile = async () => {
         if (!user) return;
-        const currentHobby = hobby === 'Otro' ? customHobby : hobby;
-        if (currentHobby && !savedHobbies.includes(currentHobby)) {
-            if (savedHobbies.length >= 15) {
-                Alert.alert("Límite alcanzado", "No puedes añadir más de 15 hobbies.");
-                return;
-            }
-            setSavedHobbies([...savedHobbies, currentHobby]);
-        }
         setLoading(true);
-        setTimeout(() => {
+
+        const currentHobby = hobby === 'Otro' ? customHobby : hobby;
+        let updatedHobbies = [...savedHobbies];
+        if (currentHobby && !savedHobbies.includes(currentHobby)) {
+            if (savedHobbies.length < 15) {
+                updatedHobbies = [...savedHobbies, currentHobby];
+                setSavedHobbies(updatedHobbies);
+            } else {
+                Alert.alert("Límite alcanzado", "No puedes añadir más de 15 hobbies.");
+            }
+        }
+
+        try {
+            // 1. Update Firestore
+            await updateDoc(doc(db, "users", user.uid), {
+                username: username,
+                firstName: firstName,
+                lastName: lastName,
+                bio: description,
+                hobbies: updatedHobbies,
+                photoURL: profileImage,
+                updatedAt: serverTimestamp()
+            });
+
+            // 2. Update Firebase Auth
+            if (auth.currentUser) {
+                await updateProfile(auth.currentUser, {
+                    displayName: username,
+                    photoURL: profileImage
+                });
+            }
+
+            // 3. Update Local State (Immediate Feedback)
+            setUser(prev => ({
+                ...prev,
+                username: username,
+                photoURL: profileImage
+            }));
+
+            Alert.alert("Perfil Actualizado", "Tus datos se han guardado correctamente.");
+        } catch (e) {
+            console.error("Error saving profile:", e);
+            Alert.alert("Error", "No se pudo guardar el perfil: " + e.message);
+        } finally {
             setLoading(false);
-            Alert.alert("Perfil Actualizado", "Los cambios se han guardado en local (no persistente).");
-        }, 1000);
+        }
     };
 
     const handleLogin = async () => {
@@ -349,8 +448,14 @@ const App = () => {
         setLoading(true);
         setError(null);
         try {
-            await signInWithEmailAndPassword(auth, email, password);
-            // Auth state listener will handle redirection
+            const userCredential = await signInWithEmailAndPassword(auth, email, password);
+            if (!userCredential.user.emailVerified) {
+                Alert.alert("Cuenta no verificada", "Por favor revisa tu correo y verifica tu cuenta antes de entrar.");
+                await signOut(auth);
+                setLoading(false);
+                return;
+            }
+            // Auth state listener will handle redirection otherwise
         } catch (e) {
             setError("Error al iniciar sesión: " + e.message);
             setLoading(false);
@@ -369,8 +474,29 @@ const App = () => {
             await updateProfile(userCredential.user, {
                 displayName: username
             });
-            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta ha sido creada.`);
-            // Auth state listener handles redirect
+
+            await setDoc(doc(db, "users", userCredential.user.uid), {
+                username: username,
+                email: email,
+                age: age,
+                sex: sex,
+                createdAt: serverTimestamp(),
+                photoURL: null,
+                bio: "¡Hola! Soy nuevo en Yavoy.",
+                hobbies: []
+            });
+
+            await sendEmailVerification(userCredential.user);
+            await signOut(auth);
+
+            Alert.alert(
+                "¡Registro Exitoso!",
+                "Se ha enviado un correo de verificación. Por favor, confirma tu correo antes de iniciar sesión.",
+                [{ text: "OK", onPress: () => setAuthMode('login') }]
+            );
+
+            setLoading(false);
+
         } catch (e) {
             setError("Error al registrarse: " + e.message);
             setLoading(false);
@@ -387,12 +513,26 @@ const App = () => {
 
     // Firebase Session Persistence
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, (user) => {
+        const unsubscribe = onAuthStateChanged(auth, async (user) => {
             if (user) {
+                let currentUsername = user.displayName;
+
+                // If displayName is missing (race condition on register), fetch from Firestore
+                if (!currentUsername) {
+                    try {
+                        const userDoc = await getDoc(doc(db, "users", user.uid));
+                        if (userDoc.exists()) {
+                            currentUsername = userDoc.data().username;
+                        }
+                    } catch (e) {
+                        console.error("Error fetching fallback username:", e);
+                    }
+                }
+
                 setUser({
                     uid: user.uid,
                     email: user.email,
-                    username: user.displayName || 'Usuario',
+                    username: currentUsername || 'Usuario',
                     photoURL: user.photoURL
                 });
                 setAuthMode('app');
@@ -405,8 +545,150 @@ const App = () => {
         return unsubscribe;
     }, []);
 
+    // Fetch Plans from Firestore
+    useEffect(() => {
+        const q = query(collection(db, "plans"), orderBy("createdAt", "desc"));
+        const unsubscribe = onSnapshot(q, (querySnapshot) => {
+            const plansData = [];
+            querySnapshot.forEach((doc) => {
+                plansData.push({ id: doc.id, ...doc.data() });
+            });
+            setPlans(plansData);
+        });
+        return unsubscribe;
+    }, []);
+
+    const handleCreatePlan = async () => {
+        console.log("Attempting to create plan...");
+        console.log("User:", user);
+        console.log("Title:", newPlanTitle);
+        console.log("Desc:", newPlanDesc);
+
+        if (!newPlanTitle || !newPlanDesc) {
+            Alert.alert("Error", "Por favor completa el título y la descripción");
+            return;
+        }
+
+        if (!user) {
+            Alert.alert("Error", "No estás autenticado");
+            return;
+        }
+
+        try {
+            const planData = {
+                title: newPlanTitle,
+                description: newPlanDesc,
+                date: newPlanDate.toISOString(),
+                category: newPlanCategory,
+                maxParticipants: newPlanMaxParticipants ? parseInt(newPlanMaxParticipants) : null,
+                createdBy: user.uid,
+                creatorName: user.username || 'Anónimo',
+                createdAt: serverTimestamp(),
+                participants: [user.uid]
+            };
+            console.log("Plan Data:", planData);
+
+            await addDoc(collection(db, "plans"), planData);
+
+            console.log("Plan created successfully!");
+            setCreateModalVisible(false);
+            setNewPlanTitle('');
+            setNewPlanDesc('');
+            setNewPlanMaxParticipants('');
+            setNewPlanCategory(HOBBIES[0]);
+            Alert.alert("¡Éxito!", "Plan creado correctamente");
+        } catch (e) {
+            console.error("Error creating plan:", e);
+            Alert.alert("Error", "No se pudo crear el plan: " + e.message);
+        }
+    };
+
+
+
+
+    const handleViewProfile = async (uid) => {
+        if (!uid) return;
+        setLoading(true);
+        try {
+            const userDoc = await getDoc(doc(db, "users", uid));
+            if (userDoc.exists()) {
+                setSelectedUserProfile({ uid: uid, ...userDoc.data() });
+            } else {
+                Alert.alert("Error", "No se encontró el perfil del usuario.");
+            }
+        } catch (e) {
+            console.error("Error fetching profile:", e);
+            Alert.alert("Error", "Error al cargar perfil.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleCancelPlan = async (plan) => {
+        if (!user) return;
+        const planRef = doc(db, "plans", plan.id);
+
+        try {
+            if (plan.participants.length <= 1) {
+                // Solo yo (o nadie) -> Borrar plan
+                await deleteDoc(planRef);
+                Alert.alert("Plan Eliminado", "Tu plan ha sido borrado exitosamente.");
+            } else {
+                // Hay gente -> Salir y pasar liderazgo
+                const remainingParticipants = plan.participants.filter(p => p !== user.uid);
+                const newOwnerArgs = remainingParticipants[0] || null; // El siguiente en la lista
+
+                // TODO: Idealmente buscaríamos el nombre del nuevo dueño, aquí ponemos 'Nuevo Organizador' 
+                // o mantenemos el nombre viejo temporalmente hasta un refetch mejor, pero para MVP:
+
+                await updateDoc(planRef, {
+                    participants: arrayRemove(user.uid),
+                    createdBy: newOwnerArgs,
+                    creatorName: 'Nuevo Organizador'
+                });
+                Alert.alert("Plan Abandonado", "Has salido del plan. El liderazgo ha sido transferido.");
+            }
+        } catch (e) {
+            console.error("Error cancelling plan:", e);
+            Alert.alert("Error", "No se pudo cancelar el plan: " + e.message);
+        }
+    };
+
+    const handleToggleJoin = async (plan) => {
+        if (!user) {
+            Alert.alert("Error", "Debes iniciar sesión para apuntarte");
+            return;
+        }
+
+        const planRef = doc(db, "plans", plan.id);
+        const isJoined = plan.participants.includes(user.uid);
+
+        try {
+            if (isJoined) {
+                await updateDoc(planRef, {
+                    participants: arrayRemove(user.uid)
+                });
+                Alert.alert("Aviso", "Te has desapuntado del plan");
+            } else {
+                if (plan.maxParticipants && plan.participants.length >= plan.maxParticipants) {
+                    Alert.alert("Error", "El plan está completo");
+                    return;
+                }
+                await updateDoc(planRef, {
+                    participants: arrayUnion(user.uid)
+                });
+                Alert.alert("¡Genial!", "Te has unido al plan");
+            }
+        } catch (e) {
+            console.error("Error toggling join:", e);
+            Alert.alert("Error", "No se pudo actualizar tu estado: " + e.message);
+        }
+    };
+
     const handleCreate = async () => {
         if (!user) return;
+        // Mock create action - now replaced by modal
+        setCreateModalVisible(true);
         if (newAdventure.maxParticipants) {
             const limit = parseInt(newAdventure.maxParticipants);
             if (isNaN(limit) || limit < 2 || limit > 30) {
@@ -706,511 +988,543 @@ const App = () => {
     );
 
     const renderDiscover = () => (
-        <ScrollView className="flex-1 p-4">
-            <View className="flex-col md:flex-row gap-6">
-                <View className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-200 dark:border-zinc-800 p-6 mb-6">
-                    <Text className="text-lg font-bold text-gray-800 dark:text-white mb-1">Nuevo Plan</Text>
-                    <Text className="text-sm text-gray-500 dark:text-gray-400 mb-5">Propón algo y a ver quién se anima.</Text>
+        <View className="flex-1 bg-white dark:bg-black">
+            {/* Categories */}
+            <View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="py-4 pl-4 border-b border-gray-100 dark:border-zinc-900">
+                    {['Todos', 'Fiesta', 'Deporte', 'Cultura', 'Gastronomía'].map((cat, index) => (
+                        <TouchableOpacity key={index} className="mr-3 bg-gray-100 dark:bg-zinc-800 px-4 py-2 rounded-full">
+                            <Text className="text-gray-600 dark:text-gray-300 font-medium">{cat}</Text>
+                        </TouchableOpacity>
+                    ))}
+                </ScrollView>
+            </View>
 
-                    <View className="space-y-4">
-                        <View>
-                            <Text className="text-xs font-bold text-gray-500 uppercase mb-1">¿Qué vamos a hacer?</Text>
-                            <TextInput
-                                value={newAdventure.title}
-                                onChangeText={text => setNewAdventure({ ...newAdventure, title: text })}
-                                placeholder="Ej: Cañas en el centro..."
-                                placeholderTextColor="#9CA3AF"
-                                className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm text-gray-800 dark:text-white"
+            {/* Plans List */}
+            <ScrollView className="flex-1 px-4 pt-4">
+                <Text className="text-xl font-bold text-gray-800 dark:text-white mb-4">Planes Cerca de Ti</Text>
+
+                {plans.length === 0 ? (
+                    <Text className="text-gray-500 text-center mt-10">No hay planes aún. ¡Crea el primero!</Text>
+                ) : (
+                    plans.map((plan) => (
+                        <TouchableOpacity
+                            key={plan.id}
+                            onPress={() => setSelectedAdventure(plan)}
+                            className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden"
+                        >
+                            <Image
+                                source={{ uri: 'https://images.unsplash.com/photo-1543007630-9710e4a00a20?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80' }} // Placeholder or dynamic image
+                                className="w-full h-40"
                             />
+                            <View className="p-4">
+                                <View className="flex-row justify-between items-start">
+                                    <View className="flex-1">
+                                        <Text className="text-lg font-bold text-gray-800 dark:text-white mb-1">{plan.title}</Text>
+                                        <View className="flex-row items-center mb-2">
+                                            <Icons.Clock />
+                                            <Text className="text-gray-500 dark:text-gray-400 text-xs ml-1">
+                                                {new Date(plan.date).toLocaleDateString()} - {new Date(plan.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                            </Text>
+                                            <View className="ml-3 flex-row items-center">
+                                                <Icons.UserGroup />
+                                                <Text className="text-gray-500 dark:text-gray-400 text-xs ml-1">
+                                                    {plan.participants.length}
+                                                    {plan.maxParticipants ? `/${plan.maxParticipants}` : ''}
+                                                </Text>
+                                            </View>
+                                        </View>
+                                    </View>
+                                    <View className="bg-indigo-100 dark:bg-indigo-900/30 px-2 py-1 rounded-lg">
+                                        <Text className="text-indigo-600 dark:text-indigo-400 text-xs font-bold">Nuevo</Text>
+                                    </View>
+                                </View>
+
+                                <Text className="text-gray-600 dark:text-gray-300 text-sm mb-3" numberOfLines={2}>
+                                    {plan.description}
+                                </Text>
+
+                                <View className="flex-row justify-between items-center pt-3 border-t border-gray-50 dark:border-zinc-800">
+                                    <View className="flex-row items-center">
+                                        <View className="w-6 h-6 bg-gray-200 rounded-full items-center justify-center mr-2">
+                                            <Text className="text-xs">👤</Text>
+                                        </View>
+                                        <Text className="text-xs text-gray-500 dark:text-gray-400">Por {plan.creatorName || 'Anónimo'}</Text>
+                                    </View>
+                                    <TouchableOpacity
+                                        onPress={() => handleToggleJoin(plan)}
+                                        className={`${plan.participants.includes(user?.uid) ? 'bg-red-100' : 'bg-indigo-600'} px-4 py-2 rounded-lg`}
+                                    >
+                                        <Text className={`${plan.participants.includes(user?.uid) ? 'text-red-600' : 'text-white'} text-xs font-bold`}>
+                                            {plan.participants.includes(user?.uid) ? 'Salir' : 'Apuntarme'}
+                                        </Text>
+                                    </TouchableOpacity>
+                                </View>
+                            </View>
+                        </TouchableOpacity>
+                    ))
+                )}
+                <View className="h-24" />
+            </ScrollView>
+
+            {/* Floating Action Button */}
+            <TouchableOpacity
+                onPress={() => setCreateModalVisible(true)}
+                className="absolute bottom-6 right-6 w-14 h-14 bg-indigo-600 rounded-full items-center justify-center shadow-lg shadow-indigo-300 elevation-5"
+            >
+                <Text className="text-white text-3xl mb-1">+</Text>
+            </TouchableOpacity>
+
+            {/* Create Plan Modal */}
+            <Modal
+                animationType="slide"
+                transparent={true}
+                visible={isCreateModalVisible}
+                onRequestClose={() => setCreateModalVisible(false)}
+            >
+                <View className="flex-1 justify-end bg-black/50">
+                    <View className="bg-white dark:bg-zinc-900 rounded-t-3xl p-6 h-[80%]">
+                        <View className="flex-row justify-between items-center mb-6">
+                            <Text className="text-2xl font-bold text-gray-800 dark:text-white">Nuevo Plan</Text>
+                            <TouchableOpacity onPress={() => setCreateModalVisible(false)}>
+                                <Text className="text-gray-500 font-bold text-lg">✕</Text>
+                            </TouchableOpacity>
                         </View>
 
-                        <View className="flex-row gap-3 z-50">
-                            <View className="flex-1">
-                                <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Categoría</Text>
-                                <TouchableOpacity
-                                    onPress={() => setIsCategoryPickerOpen(true)}
-                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-3 py-3 flex-row justify-between items-center"
-                                >
-                                    <Text className="text-sm text-gray-800 dark:text-white">{newAdventure.category}</Text>
-                                    <Icons.ChevronDown />
-                                </TouchableOpacity>
-                            </View>
-                            <View className="flex-1">
-                                <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Personas máx.</Text>
+                        <ScrollView className="space-y-4">
+                            <View>
+                                <Text className="text-sm font-bold text-gray-500 mb-2">TÍTULO</Text>
                                 <TextInput
-                                    value={newAdventure.maxParticipants}
-                                    onChangeText={text => setNewAdventure({ ...newAdventure, maxParticipants: text.replace(/[^0-9]/g, '') })}
-                                    placeholder="Opcional"
+                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700"
+                                    placeholder="¿Qué vamos a hacer?"
                                     placeholderTextColor="#9CA3AF"
-                                    keyboardType="numeric"
-                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-3 py-3 text-sm text-gray-800 dark:text-white"
+                                    value={newPlanTitle}
+                                    onChangeText={setNewPlanTitle}
                                 />
                             </View>
-                        </View>
 
-                        <View className="-z-10 flex-row gap-3">
-                            <View className="flex-1">
-                                <Text className="text-xs font-bold text-gray-500 uppercase mb-1" numberOfLines={1}>Ubicacion de la actividad</Text>
+                            <View>
+                                <Text className="text-sm font-bold text-gray-500 mb-2">DESCRIPCIÓN</Text>
+                                <TextInput
+                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white h-32 border border-gray-100 dark:border-zinc-700"
+                                    placeholder="Cuéntanos más detalles..."
+                                    placeholderTextColor="#9CA3AF"
+                                    multiline
+                                    textAlignVertical="top"
+                                    value={newPlanDesc}
+                                    onChangeText={setNewPlanDesc}
+                                />
+                            </View>
+
+                            <View>
+                                <Text className="text-sm font-bold text-gray-500 mb-2">FECHA Y HORA</Text>
                                 <TouchableOpacity
-                                    onPress={openMap}
-                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 justify-center"
-                                    style={{ height: 50 }}
+                                    onPress={() => setShowDatePicker(true)}
+                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl flex-row items-center border border-gray-100 dark:border-zinc-700"
                                 >
-                                    <Text className={newAdventure.location ? "text-sm text-gray-800 dark:text-white" : "text-sm text-gray-400"} numberOfLines={1}>
-                                        {newAdventure.location || "¿Dónde?"}
+                                    <Icons.Clock />
+                                    <Text className="ml-2 text-gray-800 dark:text-white">
+                                        {newPlanDate.toLocaleString()}
                                     </Text>
                                 </TouchableOpacity>
-                            </View>
-                            <View className="flex-1">
-                                <Text className="text-xs font-bold text-gray-500 uppercase mb-1" numberOfLines={1}>fecha y hora</Text>
-                                <TouchableOpacity
-                                    onPress={showDatepicker}
-                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 justify-center"
-                                    style={{ height: 50 }} // Altura aproximada del TextInput para alinear
-                                >
-                                    <Text className={newAdventure.when ? "text-sm text-gray-800 dark:text-white" : "text-sm text-gray-400"}>
-                                        {newAdventure.when || "Elige fecha..."}
-                                    </Text>
-                                </TouchableOpacity>
-                            </View>
-                        </View>
-
-                        {showPicker && (
-                            <DateTimePicker
-                                testID="dateTimePicker"
-                                value={date}
-                                mode={mode}
-                                is24Hour={true}
-                                display="default"
-                                onChange={onDateChange}
-                            />
-                        )}
-
-
-                        <View className="-z-10">
-                            <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Detalles</Text>
-                            <TextInput
-                                multiline
-                                numberOfLines={3}
-                                value={newAdventure.details}
-                                onChangeText={text => setNewAdventure({ ...newAdventure, details: text })}
-                                placeholder="Cuéntanos más para convencer a la gente..."
-                                placeholderTextColor="#9CA3AF"
-                                className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm text-gray-800 dark:text-white"
-                                style={{ textAlignVertical: 'top' }}
-                            />
-                        </View>
-
-                        <TouchableOpacity
-                            onPress={handleCreate}
-                            disabled={loading}
-                            className="w-full bg-rose-500 py-3.5 rounded-xl shadow-lg shadow-rose-200 flex-row justify-center items-center -z-10"
-                        >
-                            {loading ? (
-                                <ActivityIndicator color="white" />
-                            ) : (
-                                <>
-                                    <Icons.Plus />
-                                    <Text className="text-white font-bold ml-2">Lanzar Plan</Text>
-                                </>
-                            )}
-                        </TouchableOpacity>
-                    </View>
-                </View>
-
-                <View className="space-y-6 pb-20 -z-20">
-                    <View className="flex-row items-center justify-between mb-4">
-                        <Text className="text-2xl font-black text-gray-800">Últimos Yavoy</Text>
-                        <View className="bg-white px-3 py-1 rounded-full shadow-sm border border-gray-100">
-                            <Text className="text-sm font-medium text-gray-500">{adventures.length} planes activos</Text>
-                        </View>
-                    </View>
-
-                    {adventures.map(item => {
-                        const isMe = item.creatorId === user.uid;
-                        const joined = item.participants.includes(user.uid);
-                        const isFull = item.maxParticipants && item.participants.length >= item.maxParticipants;
-
-                        return (
-                            <View key={item.id} className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm overflow-hidden border border-gray-100 dark:border-zinc-800 flex flex-col mb-4">
-                                <TouchableOpacity
-                                    className="p-5 flex-grow"
-                                    onPress={() => setSelectedAdventure(item)}
-                                    activeOpacity={0.7}
-                                >
-                                    <View className="flex-row justify-between items-start mb-2">
-                                        <View className="bg-teal-50 px-2 py-1 rounded-md">
-                                            <Text className="text-xs font-bold tracking-wider uppercase text-teal-600">
-                                                {item.category || 'General'}
-                                            </Text>
-                                        </View>
-                                        {isMe && (
-                                            <View className="bg-gray-100 dark:bg-slate-800 px-2 py-1 rounded-full">
-                                                <Text className="text-xs text-gray-500 dark:text-gray-400">Tu plan</Text>
-                                            </View>
-                                        )}
-                                    </View>
-                                    <Text className="text-xl font-bold text-gray-800 dark:text-white mb-2 leading-tight">{item.title}</Text>
-                                    <Text className="text-gray-600 dark:text-gray-300 text-sm mb-4" numberOfLines={3}>{item.details}</Text>
-
-                                    <View className="flex-col space-y-1">
-                                        <View className="flex-row items-center">
-                                            <Icons.MapPin />
-                                            <Text className="text-xs text-gray-500 dark:text-gray-400">{item.location || 'Ubicación pendiente'}</Text>
-                                        </View>
-                                        <View className="flex-row items-center">
-                                            <Icons.Calendar />
-                                            <Text className="text-xs text-gray-500 dark:text-gray-400">{item.when || item.timestamp.toLocaleDateString()}</Text>
-                                        </View>
-                                    </View>
-                                </TouchableOpacity>
-
-                                <View className="bg-gray-50 dark:bg-black px-5 py-3 border-t border-gray-100 dark:border-zinc-800 flex-row justify-between items-center">
-                                    <View className="flex-row items-center">
-                                        <Icons.UserGroup />
-                                        <Text className="text-gray-700 dark:text-gray-300 text-sm font-medium ml-1">
-                                            {item.participants.length}
-                                            {item.maxParticipants ? ` / ${item.maxParticipants}` : ''}
-                                        </Text>
-                                    </View>
-                                    <TouchableOpacity
-                                        onPress={() => handleToggle(item.id, item.participants, item.maxParticipants)}
-                                        disabled={loading || (!joined && isFull)}
-                                        className={`px-5 py-2 rounded-xl ${joined
-                                            ? 'bg-white border-2 border-rose-500'
-                                            : isFull
-                                                ? 'bg-gray-300'
-                                                : 'bg-indigo-600 shadow-lg shadow-indigo-200'
-                                            }`}
-                                    >
-                                        <Text className={`text-sm font-bold ${joined
-                                            ? 'text-rose-500'
-                                            : isFull
-                                                ? 'text-gray-500'
-                                                : 'text-white'
-                                            }`}>
-                                            {joined ? 'Me bajo' : isFull ? 'Completo' : 'Me apunto'}
-                                        </Text>
-                                    </TouchableOpacity>
-                                </View>
-                            </View>
-                        );
-                    })}
-
-                    {adventures.length === 0 && !loading && (
-                        <View className="items-center py-20 bg-white dark:bg-slate-900 rounded-3xl border-2 border-dashed border-gray-200 dark:border-slate-800">
-                            <Text className="text-6xl mb-4">🦗</Text>
-                            <Text className="text-xl font-bold text-gray-400">Todo muy tranquilo...</Text>
-                            <Text className="text-gray-400">¡Sé el primero en romper el hielo!</Text>
-                        </View>
-                    )}
-                </View>
-
-                {/* Category Picker Modal */}
-                <Modal
-                    animationType="fade"
-                    transparent={true}
-                    visible={isCategoryPickerOpen}
-                    onRequestClose={() => setIsCategoryPickerOpen(false)}
-                >
-                    <TouchableOpacity
-                        className="flex-1 bg-black/50 justify-center items-center p-4"
-                        activeOpacity={1}
-                        onPress={() => setIsCategoryPickerOpen(false)}
-                    >
-                        <View className="bg-white dark:bg-slate-900 rounded-2xl w-full max-h-[50%] overflow-hidden">
-                            <View className="p-4 border-b border-gray-100 dark:border-slate-800 flex-row justify-between items-center">
-                                <Text className="font-bold text-lg text-gray-800 dark:text-white">Selecciona Categoría</Text>
-                                <TouchableOpacity onPress={() => setIsCategoryPickerOpen(false)}>
-                                    <Text className="text-indigo-600 font-bold">Cerrar</Text>
-                                </TouchableOpacity>
-                            </View>
-                            <ScrollView>
-                                {HOBBIES.map((h) => (
-                                    <TouchableOpacity
-                                        key={h}
-                                        onPress={() => {
-                                            setNewAdventure({ ...newAdventure, category: h });
-                                            setIsCategoryPickerOpen(false);
+                                {showDatePicker && (
+                                    <DateTimePicker
+                                        value={newPlanDate}
+                                        mode="datetime"
+                                        display="default"
+                                        onChange={(event, selectedDate) => {
+                                            setShowDatePicker(false);
+                                            if (selectedDate) setNewPlanDate(selectedDate);
                                         }}
-                                        className="px-4 py-4 border-b border-gray-100 dark:border-slate-800 last:border-0 active:bg-gray-50 dark:active:bg-slate-800"
-                                    >
-                                        <Text className="text-gray-700 dark:text-gray-300 text-base">{h}</Text>
-                                    </TouchableOpacity>
-                                ))}
-                            </ScrollView>
-                        </View>
-                    </TouchableOpacity>
-                </Modal>
+                                    />
+                                )}
+                            </View>
 
-                {/* Map Picker Modal */}
-                <Modal
-                    animationType="slide"
-                    transparent={false}
-                    visible={isMapOpen}
-                    onRequestClose={() => setIsMapOpen(false)}
-                >
-                    <View className="flex-1 relative">
-                        <MapView
-                            style={{ flex: 1 }}
-                            region={mapRegion}
-                            onRegionChangeComplete={setMapRegion}
-                            onPress={(e) => setTempLocation(e.nativeEvent.coordinate)}
-                        >
-                            {tempLocation && <Marker coordinate={tempLocation} />}
-                        </MapView>
-
-                        <View className="absolute top-12 left-4 right-4 flex-row justify-between z-10">
-                            <TouchableOpacity
-                                onPress={() => setIsMapOpen(false)}
-                                className="bg-white p-3 rounded-full shadow-lg"
-                            >
-                                <Text className="font-bold text-gray-800">Cancelar</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        <View className="absolute bottom-10 left-4 right-4">
-                            <TouchableOpacity
-                                onPress={handleConfirmLocation}
-                                disabled={!tempLocation}
-                                className={`py-4 rounded-xl shadow-lg flex-row justify-center items-center ${tempLocation ? 'bg-indigo-600' : 'bg-gray-400'}`}
-                            >
-                                <Text className="text-white font-bold text-lg">Confirmar Ubicación</Text>
-                            </TouchableOpacity>
-                        </View>
-
-                        {!tempLocation && (
-                            <View className="absolute top-1/2 left-0 right-0 items-center pointer-events-none">
-                                <View className="bg-black/50 px-4 py-2 rounded-full">
-                                    <Text className="text-white font-bold">Toca el mapa para elegir</Text>
+                            <View>
+                                <Text className="text-sm font-bold text-gray-500 mb-2">CATEGORÍA</Text>
+                                <View className="flex-row flex-wrap gap-2">
+                                    {HOBBIES.map((hobby) => (
+                                        <TouchableOpacity
+                                            key={hobby}
+                                            onPress={() => setNewPlanCategory(hobby)}
+                                            className={`px-3 py-2 rounded-full border ${newPlanCategory === hobby ? 'bg-indigo-600 border-indigo-600' : 'bg-white border-gray-200 dark:bg-zinc-800 dark:border-zinc-700'}`}
+                                        >
+                                            <Text className={`text-xs ${newPlanCategory === hobby ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>{hobby}</Text>
+                                        </TouchableOpacity>
+                                    ))}
                                 </View>
                             </View>
-                        )}
-                    </View>
-                </Modal>
 
-                {/* Plan Detail Modal */}
-                <Modal
-                    animationType="fade"
-                    transparent={true}
-                    visible={!!selectedAdventure}
-                    onRequestClose={closeModal}
-                >
-                    <TouchableOpacity
-                        className="flex-1 bg-black/50 justify-end"
-                        activeOpacity={1}
-                        onPress={closeModal}
-                    >
-                        <TouchableWithoutFeedback>
-                            <Animated.View
-                                className="bg-white dark:bg-slate-900 rounded-t-3xl h-[85%] p-6 shadow-2xl"
-                                style={{ transform: [{ translateY: slideAnim }] }}
+                            <View>
+                                <Text className="text-sm font-bold text-gray-500 mb-2">MÁXIMO DE PERSONAS (Opcional)</Text>
+                                <TextInput
+                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700"
+                                    placeholder="Ej: 5"
+                                    placeholderTextColor="#9CA3AF"
+                                    keyboardType="numeric"
+                                    value={newPlanMaxParticipants}
+                                    onChangeText={setNewPlanMaxParticipants}
+                                />
+                            </View>
+
+                            <TouchableOpacity
+                                onPress={handleCreatePlan}
+                                className="w-full bg-indigo-600 py-4 rounded-xl mt-6 shadow-lg shadow-indigo-200"
                             >
-                                <View className="items-center mb-4 py-2" {...panResponder.panHandlers}>
-                                    <View className="w-16 h-1.5 bg-gray-300 rounded-full" />
-                                </View>
+                                <Text className="text-white text-center font-bold text-lg">Publicar Plan</Text>
+                            </TouchableOpacity>
+                        </ScrollView>
+                    </View>
+                </View>
+            </Modal>
 
-                                <ScrollView showsVerticalScrollIndicator={false}>
-                                    {selectedAdventure && (
-                                        <>
-                                            <View className="flex-row justify-between items-start mb-4">
-                                                <View className="bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100">
-                                                    <Text className="text-xs font-bold uppercase text-indigo-600">
-                                                        {selectedAdventure.category}
+            {/* Plan Detail Modal */}
+            <Modal
+                animationType="fade"
+                transparent={true}
+                visible={!!selectedAdventure}
+                onRequestClose={closeModal}
+            >
+                <TouchableOpacity
+                    className="flex-1 bg-black/50 justify-end"
+                    activeOpacity={1}
+                    onPress={closeModal}
+                >
+                    <TouchableWithoutFeedback>
+                        <Animated.View
+                            className="bg-white dark:bg-slate-900 rounded-t-3xl h-[85%] p-6 shadow-2xl"
+                            style={{ transform: [{ translateY: slideAnim }] }}
+                        >
+                            <View className="items-center mb-4 py-2" {...panResponder.panHandlers}>
+                                <View className="w-16 h-1.5 bg-gray-300 rounded-full" />
+                            </View>
+
+                            <ScrollView showsVerticalScrollIndicator={false}>
+                                {selectedAdventure && (
+                                    <>
+                                        <View className="flex-row justify-between items-start mb-4">
+                                            <View className="bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-100">
+                                                <Text className="text-xs font-bold uppercase text-indigo-600">
+                                                    {selectedAdventure.category || 'Ocio'}
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        <Text className="text-3xl font-black text-gray-800 dark:text-white mb-6 leading-tight">
+                                            {selectedAdventure.title}
+                                        </Text>
+
+                                        <View className="space-y-6">
+                                            {/* Creator Info */}
+                                            <TouchableOpacity
+                                                onPress={() => handleViewProfile(selectedAdventure.createdBy)}
+                                                className="flex-row items-center bg-gray-50 dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700 active:bg-gray-100"
+                                            >
+                                                <View className="w-12 h-12 bg-gray-200 dark:bg-slate-600 rounded-full items-center justify-center mr-4">
+                                                    <Text className="text-xl">👤</Text>
+                                                </View>
+                                                <View>
+                                                    <Text className="text-xs text-gray-500 dark:text-gray-400 uppercase font-bold">Organizado por</Text>
+                                                    <Text className="text-base font-bold text-gray-800 dark:text-white">{selectedAdventure.creatorName || 'Anónimo'}</Text>
+                                                    <Text className="text-xs text-indigo-500 font-bold mt-1">Ver Perfil</Text>
+                                                </View>
+                                            </TouchableOpacity>
+
+                                            {/* Time & Location */}
+                                            <View className="flex-row space-x-4">
+                                                <View className="flex-1 bg-blue-50 dark:bg-blue-900/20 p-4 rounded-xl border border-blue-100 dark:border-blue-900/50">
+                                                    <Icons.Calendar />
+                                                    <Text className="text-xs text-blue-500 dark:text-blue-400 font-bold mt-2 uppercase">Cuándo</Text>
+                                                    <Text className="text-gray-800 dark:text-white font-bold">
+                                                        {selectedAdventure.date ? new Date(selectedAdventure.date).toLocaleDateString() : 'Fecha Pendiente'}
+                                                    </Text>
+                                                    <Text className="text-gray-800 dark:text-white font-bold">
+                                                        {selectedAdventure.date ? new Date(selectedAdventure.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--:--'}
                                                     </Text>
                                                 </View>
                                             </View>
 
-                                            <Text className="text-3xl font-black text-gray-800 dark:text-white mb-6 leading-tight">
-                                                {selectedAdventure.title}
-                                            </Text>
+                                            {/* Description */}
+                                            <View>
+                                                <Text className="text-lg font-bold text-gray-800 dark:text-white mb-2">¿De qué va el plan?</Text>
+                                                <Text className="text-gray-600 dark:text-gray-300 text-base leading-relaxed">
+                                                    {selectedAdventure.description}
+                                                </Text>
+                                            </View>
 
-                                            <View className="space-y-6">
-                                                {/* Creator Info */}
-                                                <TouchableOpacity
-                                                    onPress={() => setSelectedUserProfile({ id: selectedAdventure.creatorId, name: selectedAdventure.creatorId })}
-                                                    className="flex-row items-center bg-gray-50 dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700 active:bg-gray-100 dark:active:bg-slate-700"
-                                                >
-                                                    <View className="w-12 h-12 bg-gray-200 dark:bg-slate-600 rounded-full items-center justify-center mr-4 border-2 border-white dark:border-slate-500">
-                                                        <Icons.Profile className="text-gray-400 dark:text-gray-300" />
-                                                    </View>
-                                                    <View>
-                                                        <Text className="text-xs text-gray-500 dark:text-gray-400 uppercase font-bold">Organizado por</Text>
-                                                        <Text className="text-base font-bold text-gray-800 dark:text-white">@{selectedAdventure.creatorId}</Text>
-                                                        <Text className="text-xs text-indigo-500 font-bold mt-0.5">Ver perfil completo</Text>
-                                                    </View>
-                                                </TouchableOpacity>
-
-                                                {/* Time & Location */}
-                                                <View className="flex-row space-x-4">
-                                                    <View className="flex-1 bg-blue-50 dark:bg-blue-900/20 p-4 rounded-xl border border-blue-100 dark:border-blue-900/50">
-                                                        <Icons.Calendar />
-                                                        <Text className="text-xs text-blue-500 dark:text-blue-400 font-bold mt-2 uppercase">Cuándo</Text>
-                                                        <Text className="text-gray-800 dark:text-white font-bold">
-                                                            {selectedAdventure.when || selectedAdventure.timestamp.toLocaleDateString()}
-                                                        </Text>
-                                                    </View>
-                                                    <View className="flex-1 bg-teal-50 dark:bg-teal-900/20 p-4 rounded-xl border border-teal-100 dark:border-teal-900/50">
-                                                        <Icons.MapPin />
-                                                        <Text className="text-xs text-teal-600 dark:text-teal-400 font-bold mt-2 uppercase">Dónde</Text>
-                                                        <Text className="text-gray-800 dark:text-white font-bold">
-                                                            {selectedAdventure.location || "Por definir"}
+                                            {/* Participants */}
+                                            <View>
+                                                <View className="flex-row justify-between items-center mb-3">
+                                                    <Text className="text-lg font-bold text-gray-800 dark:text-white">Apuntados</Text>
+                                                    <View className="bg-gray-100 dark:bg-slate-800 px-2 py-1 rounded-full">
+                                                        <Text className="text-xs font-bold text-gray-600 dark:text-gray-400">
+                                                            {selectedAdventure.participants?.length || 0}
+                                                            {selectedAdventure.maxParticipants ? ` / ${selectedAdventure.maxParticipants}` : ''}
                                                         </Text>
                                                     </View>
                                                 </View>
-
-                                                {/* Description */}
-                                                <View>
-                                                    <Text className="text-lg font-bold text-gray-800 dark:text-white mb-2">¿De qué va el plan?</Text>
-                                                    <Text className="text-gray-600 dark:text-gray-300 text-base leading-relaxed">
-                                                        {selectedAdventure.details}
-                                                    </Text>
-                                                </View>
-
-                                                {/* Participants */}
-                                                <View>
-                                                    <View className="flex-row justify-between items-center mb-3">
-                                                        <Text className="text-lg font-bold text-gray-800 dark:text-white">Apuntados</Text>
-                                                        <View className="bg-gray-100 dark:bg-slate-800 px-2 py-1 rounded-full">
-                                                            <Text className="text-xs font-bold text-gray-600 dark:text-gray-400">
-                                                                {selectedAdventure.participants.length}
-                                                                {selectedAdventure.maxParticipants ? ` / ${selectedAdventure.maxParticipants}` : ''}
-                                                            </Text>
-                                                        </View>
-                                                    </View>
+                                                {selectedAdventure.participants && selectedAdventure.participants.length > 0 ? (
                                                     <View className="flex-row flex-wrap gap-2">
                                                         {selectedAdventure.participants.map((pid, idx) => (
                                                             <View key={pid + idx} className="bg-gray-100 px-3 py-1.5 rounded-full border border-gray-200">
                                                                 <Text className="text-xs font-bold text-gray-600">
-                                                                    {pid === user?.uid ? 'Tú' : pid}
+                                                                    {pid === user?.uid ? 'Tú' : 'Usuario'}
                                                                 </Text>
                                                             </View>
                                                         ))}
                                                     </View>
-                                                </View>
-                                            </View>
-                                        </>
-                                    )}
-                                </ScrollView>
-                            </Animated.View>
-                        </TouchableWithoutFeedback>
-                    </TouchableOpacity>
-                </Modal>
-                {/* Public Profile Modal */}
-                <Modal
-                    animationType="fade"
-                    transparent={true}
-                    visible={!!selectedUserProfile}
-                    onRequestClose={closeProfileModal}
-                >
-                    <TouchableOpacity
-                        className="flex-1 bg-black/50 justify-end"
-                        activeOpacity={1}
-                        onPress={closeProfileModal}
-                    >
-                        <TouchableWithoutFeedback>
-                            <Animated.View
-                                className="bg-white rounded-t-3xl h-[85%] p-6"
-                                style={{ transform: [{ translateY: profileSlideAnim }] }}
-                            >
-                                {/* Drag Handle */}
-                                <View className="items-center mb-0 py-2" {...profilePanResponder.panHandlers}>
-                                    <View className="w-16 h-1.5 bg-gray-300 rounded-full" />
-                                </View>
-
-                                {/* Top Right Action Button */}
-                                <View className="absolute top-6 right-6 z-10">
-                                    <TouchableOpacity
-                                        className="bg-indigo-600 px-5 py-2.5 rounded-full shadow-lg shadow-indigo-200"
-                                        onPress={() => Alert.alert('Solicitud enviada', 'Has enviado una solicitud de seguimiento.')}
-                                    >
-                                        <Text className="text-white font-bold text-sm">Seguir</Text>
-                                    </TouchableOpacity>
-                                </View>
-
-                                <ScrollView showsVerticalScrollIndicator={false} className="mt-4">
-                                    {selectedUserProfile && (
-                                        <View className="items-center">
-                                            <View className="w-24 h-24 bg-gray-200 rounded-full items-center justify-center mb-4 border-4 border-white shadow-sm">
-                                                <Icons.Profile className="w-12 h-12 text-gray-400" />
+                                                ) : (
+                                                    <Text className="text-gray-400 italic">Sé el primero en apuntarte.</Text>
+                                                )}
                                             </View>
 
-                                            <Text className="text-2xl font-black text-gray-800 mb-1">@{selectedUserProfile.name}</Text>
-                                            <View className="bg-teal-50 px-3 py-1 rounded-full mb-6">
-                                                <Text className="text-teal-600 font-bold text-xs uppercase tracking-wide">Usuario Verificado</Text>
-                                            </View>
-
-                                            <View className="flex-row gap-8 mb-8">
-                                                <View className="items-center">
-                                                    <Text className="text-xl font-bold text-gray-800">23</Text>
-                                                    <Text className="text-gray-500 text-xs uppercase">Planes</Text>
-                                                </View>
-                                                <View className="items-center">
-                                                    <Text className="text-xl font-bold text-gray-800">142</Text>
-                                                    <Text className="text-gray-500 text-xs uppercase">Seguidores</Text>
-                                                </View>
-                                                <View className="items-center">
-                                                    <Text className="text-xl font-bold text-gray-800">89</Text>
-                                                    <Text className="text-gray-500 text-xs uppercase">Siguiendo</Text>
-                                                </View>
-                                            </View>
-
-                                            <View className="w-full bg-gray-50 p-5 rounded-2xl mb-6">
-                                                <Text className="text-xs font-bold text-gray-500 uppercase mb-3">Sobre mí</Text>
-                                                <Text className="text-gray-700 leading-relaxed">
-                                                    Me encanta organizar planes de deporte y salidas culturales. Siempre dispuesto a conocer gente nueva en Madrid. ¡Apúntate a mis planes! ✌️
+                                            {/* Join Action */}
+                                            <TouchableOpacity
+                                                onPress={() => {
+                                                    handleToggleJoin(selectedAdventure);
+                                                    closeModal();
+                                                }}
+                                                className={`w-full py-4 rounded-xl shadow-lg mt-4 ${selectedAdventure.participants?.includes(user?.uid) ? 'bg-red-500' : 'bg-indigo-600'}`}
+                                            >
+                                                <Text className="text-white text-center font-bold text-lg">
+                                                    {selectedAdventure.participants?.includes(user?.uid) ? 'Desapuntarme' : '¡Me Apunto!'}
                                                 </Text>
-                                            </View>
+                                            </TouchableOpacity>
+                                            <View className="h-10" />
+                                        </View>
+                                    </>
+                                )}
+                            </ScrollView>
+                        </Animated.View>
+                    </TouchableWithoutFeedback>
+                </TouchableOpacity>
+            </Modal>
 
-                                            <View className="w-full">
-                                                <Text className="text-xs font-bold text-gray-500 uppercase mb-3">Intereses</Text>
-                                                <View className="flex-row flex-wrap gap-2">
-                                                    {['Deporte', 'Montaña', 'Cine', 'Viajar', 'Fotografía'].map(tag => (
-                                                        <View key={tag} className="bg-white border border-gray-200 px-4 py-2 rounded-full">
-                                                            <Text className="text-gray-600 font-medium text-sm">{tag}</Text>
+            {/* Public Profile Modal */}
+            <Modal
+                animationType="slide"
+                transparent={true}
+                visible={!!selectedUserProfile}
+                onRequestClose={closeProfileModal}
+            >
+                <TouchableOpacity
+                    className="flex-1 bg-black/50 justify-end"
+                    activeOpacity={1}
+                    onPress={closeProfileModal}
+                >
+                    <TouchableWithoutFeedback>
+                        <Animated.View
+                            className="bg-white dark:bg-slate-900 rounded-t-3xl h-[75%] p-6 shadow-2xl"
+                            style={{ transform: [{ translateY: profileSlideAnim }] }}
+                        >
+                            <View className="items-center mb-4 py-2" {...profilePanResponder.panHandlers}>
+                                <View className="w-16 h-1.5 bg-gray-300 rounded-full" />
+                            </View>
+
+                            <ScrollView showsVerticalScrollIndicator={false}>
+                                {selectedUserProfile && (
+                                    <View className="items-center">
+                                        <View className="w-32 h-32 rounded-full bg-gray-200 overflow-hidden mb-4 border-4 border-indigo-100">
+                                            {selectedUserProfile.photoURL ? (
+                                                <Image source={{ uri: selectedUserProfile.photoURL }} className="w-full h-full" />
+                                            ) : (
+                                                <Text className="text-6xl text-center mt-6">👤</Text>
+                                            )}
+                                        </View>
+                                        <Text className="text-2xl font-black text-gray-800 dark:text-white mb-1">
+                                            {selectedUserProfile.username || 'Usuario'}
+                                        </Text>
+                                        <Text className="text-sm text-gray-500 dark:text-gray-400 font-bold mb-6">
+                                            {selectedUserProfile.age ? `${selectedUserProfile.age} años` : ''} • {selectedUserProfile.sex || 'N/A'}
+                                        </Text>
+
+                                        <View className="bg-gray-50 dark:bg-slate-800 p-4 rounded-xl w-full mb-6 border border-gray-100 dark:border-slate-700">
+                                            <Text className="text-gray-600 dark:text-gray-200 text-center italic leading-relaxed">
+                                                "{selectedUserProfile.bio || 'Sin descripción'}"
+                                            </Text>
+                                        </View>
+
+                                        <View className="w-full">
+                                            <Text className="text-left font-bold text-gray-800 dark:text-white mb-3 text-lg">Intereses</Text>
+                                            <View className="flex-row flex-wrap gap-2">
+                                                {selectedUserProfile.hobbies && selectedUserProfile.hobbies.length > 0 ? (
+                                                    selectedUserProfile.hobbies.map((h, i) => (
+                                                        <View key={i} className="bg-indigo-50 dark:bg-indigo-900/30 px-3 py-1.5 rounded-full border border-indigo-100 dark:border-indigo-800">
+                                                            <Text className="text-indigo-700 dark:text-indigo-300 text-xs font-bold">{h}</Text>
                                                         </View>
-                                                    ))}
-                                                </View>
+                                                    ))
+                                                ) : (
+                                                    <Text className="text-gray-400 italic">No ha añadido intereses.</Text>
+                                                )}
                                             </View>
                                         </View>
-                                    )}
-                                </ScrollView>
-                            </Animated.View>
-                        </TouchableWithoutFeedback>
-                    </TouchableOpacity>
-                </Modal>
 
-                {/* Success Animation Modal */}
-                {showSuccessAnimation && (
-                    <View className="absolute inset-0 z-50 justify-center items-center bg-black/60">
-                        <Animated.View
-                            className="bg-white p-8 rounded-3xl items-center shadow-2xl mx-10"
-                            style={{
-                                opacity: successOpacity,
-                                transform: [{ scale: successScale }]
-                            }}
-                        >
-                            <Text className="text-6xl mb-4">😄</Text>
-                            <Text className="text-gray-800 text-xl font-bold text-center mb-2">
-                                Felicidades te has apuntado al plan
-                            </Text>
-                            <Text className="text-indigo-600 text-3xl font-black text-center tracking-tighter">
-                                Yaaaavoooy
-                            </Text>
+                                        <TouchableOpacity
+                                            onPress={closeProfileModal}
+                                            className="mt-10 bg-gray-200 dark:bg-slate-800 py-3 px-8 rounded-full"
+                                        >
+                                            <Text className="text-gray-600 dark:text-gray-300 font-bold">Cerrar Perfil</Text>
+                                        </TouchableOpacity>
+                                        <View className="h-20" />
+                                    </View>
+                                )}
+                            </ScrollView>
                         </Animated.View>
-                    </View>
-                )}
-            </View >
-        </ScrollView >
+                    </TouchableWithoutFeedback>
+                </TouchableOpacity>
+            </Modal>
+        </View>
+
+
     );
 
-    const renderPlaceholder = (title, icon) => (
-        <View className="flex-1 justify-center items-center bg-white dark:bg-slate-950">
-            <Text className="text-6xl mb-4">{icon}</Text>
-            <Text className="text-2xl font-bold text-gray-800 dark:text-white">{title}</Text>
-            <Text className="text-gray-500 dark:text-gray-400 mt-2">Próximamente...</Text>
+    const renderChat = () => (
+        <View className="flex-1 bg-white dark:bg-black">
+            {/* Chat Header */}
+            <View className="p-4 border-b border-gray-100 dark:border-zinc-800 flex-row items-center bg-white dark:bg-zinc-900 z-10 shadow-sm">
+                <TouchableOpacity onPress={() => setSelectedChatPlan(null)} className="mr-3 p-1">
+                    <Text className="text-2xl text-indigo-600">‹</Text>
+                </TouchableOpacity>
+                <View>
+                    <Text className="font-bold text-lg text-gray-800 dark:text-white">{selectedChatPlan?.title}</Text>
+                    <Text className="text-xs text-green-500">● En línea</Text>
+                </View>
+            </View>
+
+            {/* Messages List */}
+            <ScrollView
+                className="flex-1 p-4"
+                ref={scrollViewRef}
+                onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
+            >
+                {chatMessages.map((msg) => {
+                    const isMe = msg.senderId === user?.uid;
+                    return (
+                        <View key={msg.id} className={`mb-3 flex-row ${isMe ? 'justify-end' : 'justify-start'}`}>
+                            {!isMe && (
+                                <View className="w-8 h-8 bg-indigo-100 rounded-full items-center justify-center mr-2 self-end mb-1">
+                                    <Text className="text-xs font-bold text-indigo-600">{msg.senderName?.[0]?.toUpperCase()}</Text>
+                                </View>
+                            )}
+                            <View className={`rounded-2xl px-4 py-2 max-w-[80%] ${isMe ? 'bg-indigo-600 rounded-br-none' : 'bg-gray-100 dark:bg-zinc-800 rounded-bl-none'}`}>
+                                {!isMe && <Text className="text-xs text-gray-500 dark:text-gray-400 mb-1">{msg.senderName}</Text>}
+                                <Text className={`text-base ${isMe ? 'text-white' : 'text-gray-800 dark:text-white'}`}>{msg.text}</Text>
+                            </View>
+                        </View>
+                    );
+                })}
+                <View className="h-4" />
+            </ScrollView>
+
+            {/* Input Area */}
+            <View className="p-4 bg-white dark:bg-black border-t border-gray-100 dark:border-zinc-800 flex-row items-center cursor-pointer">
+                <TextInput
+                    className="flex-1 bg-gray-50 dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 rounded-full px-4 py-3 mr-2 text-gray-800 dark:text-white"
+                    placeholder="Escribe un mensaje..."
+                    placeholderTextColor="#9CA3AF"
+                    value={chatInput}
+                    onChangeText={setChatInput}
+                />
+                <TouchableOpacity
+                    onPress={handleSendMessage}
+                    className="bg-indigo-600 w-12 h-12 rounded-full items-center justify-center shadow-lg shadow-indigo-200"
+                >
+                    <Text className="text-white font-bold text-xl">↑</Text>
+                </TouchableOpacity>
+            </View>
         </View>
     );
+
+    const renderMyPlans = () => {
+        const myCreatedPlans = plans.filter(p => p.createdBy === user?.uid);
+
+        return (
+            <ScrollView className="flex-1 bg-white dark:bg-black p-4">
+                <Text className="text-2xl font-bold text-gray-800 dark:text-white mb-6">Planes Creados por Mí</Text>
+
+                {myCreatedPlans.length === 0 ? (
+                    <View className="items-center py-10">
+                        <Icons.MyPlans />
+                        <Text className="text-gray-500 mt-4 text-center">No has creado ningún plan.</Text>
+                        <TouchableOpacity onPress={() => setCreateModalVisible(true)} className="mt-4">
+                            <Text className="text-indigo-600 font-bold">¡Crea uno ahora!</Text>
+                        </TouchableOpacity>
+                    </View>
+                ) : (
+                    myCreatedPlans.map(plan => (
+                        <View key={plan.id} className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 p-4">
+                            <View className="flex-row justify-between items-start mb-2">
+                                <Text className="text-lg font-bold text-gray-800 dark:text-white flex-1">{plan.title}</Text>
+                                <View className="bg-indigo-100 dark:bg-indigo-900 px-2 py-1 rounded text-xs">
+                                    <Text className="text-indigo-600 dark:text-indigo-400 font-bold text-xs">{plan.participants.length} persona(s)</Text>
+                                </View>
+                            </View>
+                            <Text className="text-gray-500 text-sm mb-4">{new Date(plan.date).toLocaleString()}</Text>
+
+                            <TouchableOpacity
+                                onPress={() => {
+                                    Alert.alert(
+                                        "Cancelar Plan",
+                                        "¿Qué deseas hacer con este plan?",
+                                        [
+                                            { text: "Volver", style: "cancel" },
+                                            {
+                                                text: plan.participants.length > 1 ? "Salir y Delegar" : "Eliminar Definitivamente",
+                                                style: "destructive",
+                                                onPress: () => handleCancelPlan(plan)
+                                            }
+                                        ]
+                                    );
+                                }}
+                                className="bg-red-50 dark:bg-red-900/20 py-2 rounded-lg border border-red-100 dark:border-red-900/50 items-center flex-row justify-center"
+                            >
+                                <Icons.Trash />
+                                <Text className="text-red-600 dark:text-red-400 font-bold ml-2">
+                                    {plan.participants.length > 1 ? "Abandonar Plan" : "Cancelar Plan"}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    ))
+                )}
+            </ScrollView>
+        );
+    };
+
+    const renderMessages = () => {
+        if (selectedChatPlan) return renderChat();
+
+        const myPlans = plans.filter(p => p.participants.includes(user?.uid));
+
+        return (
+            <ScrollView className="flex-1 bg-white dark:bg-black p-4">
+                <Text className="text-2xl font-bold text-gray-800 dark:text-white mb-6">Mis Grupos</Text>
+                {myPlans.length === 0 ? (
+                    <View className="items-center py-10">
+                        <Icons.Messages />
+                        <Text className="text-gray-500 mt-4 text-center">No estás en ningún grupo aún.</Text>
+                        <Text className="text-gray-400 text-sm text-center">Apúntate a un plan para chatear.</Text>
+                    </View>
+                ) : (
+                    myPlans.map(plan => (
+                        <TouchableOpacity
+                            key={plan.id}
+                            onPress={() => setSelectedChatPlan(plan)}
+                            className="flex-row items-center bg-gray-50 dark:bg-zinc-900 p-4 rounded-xl mb-3 border border-gray-100 dark:border-zinc-800 active:bg-gray-100"
+                        >
+                            <View className="w-12 h-12 bg-indigo-100 rounded-full items-center justify-center mr-4">
+                                <Text className="text-xl">💬</Text>
+                            </View>
+                            <View className="flex-1">
+                                <Text className="font-bold text-gray-800 dark:text-white text-base">{plan.title}</Text>
+                                <Text className="text-gray-500 text-sm">Grupo de chat de la actividad</Text>
+                            </View>
+                            <View className="bg-green-500 w-3 h-3 rounded-full" />
+                        </TouchableOpacity>
+                    ))
+                )}
+            </ScrollView>
+        );
+    };
 
     const { colorScheme, setColorScheme } = useColorScheme();
 
@@ -1405,9 +1719,10 @@ const App = () => {
             {/* Content Area */}
             <View className="flex-1 bg-white dark:bg-black">
                 {currentTab === 'discover' && renderDiscover()}
+                {currentTab === 'messages' && renderMessages()}
+                {currentTab === 'myplans' && renderMyPlans()}
                 {currentTab === 'profile' && renderProfile()}
                 {currentTab === 'settings' && renderSettings()}
-                {currentTab === 'messages' && renderPlaceholder('Mensajes', '💬')}
             </View>
 
             {/* Bottom Navigation Bar */}
@@ -1419,6 +1734,10 @@ const App = () => {
                 <TouchableOpacity onPress={() => setCurrentTab('messages')} className="items-center">
                     <Icons.Messages active={currentTab === 'messages'} />
                     <Text className={`text-xs mt-1 ${currentTab === 'messages' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Mensajes</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={() => setCurrentTab('myplans')} className="items-center">
+                    <Icons.MyPlans active={currentTab === 'myplans'} />
+                    <Text className={`text-xs mt-1 ${currentTab === 'myplans' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Mis Planes</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={() => setCurrentTab('profile')} className="items-center">
                     <Icons.Profile active={currentTab === 'profile'} />
@@ -1432,5 +1751,6 @@ const App = () => {
         </StyledSafeAreaView>
     );
 };
+
 
 export default App;
