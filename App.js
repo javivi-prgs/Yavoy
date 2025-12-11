@@ -464,11 +464,11 @@ const App = () => {
     };
 
     const renderProfile = () => (
-        <View className="flex-1 bg-slate-50">
+        <View className="flex-1 bg-slate-50 dark:bg-slate-900">
             {/* Indicators */}
-            <View className="flex-row justify-center items-center py-4 space-x-2 bg-white border-b border-gray-100 z-10">
-                <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 0 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300'}`} />
-                <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 1 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300'}`} />
+            <View className="flex-row justify-center items-center py-4 space-x-2 bg-white dark:bg-slate-800 border-b border-gray-100 dark:border-slate-800 z-10">
+                <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 0 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300 dark:bg-slate-600'}`} />
+                <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 1 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300 dark:bg-slate-600'}`} />
             </View>
 
             <ScrollView
@@ -512,32 +512,34 @@ const App = () => {
                             <View className="space-y-5">
                                 {/* Username */}
                                 <View>
-                                    <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Nombre de usuario</Text>
+                                    <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Nombre de usuario</Text>
                                     <TextInput
                                         value={username}
                                         onChangeText={setUsername}
-                                        className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-gray-800"
+                                        className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
                                     />
                                 </View>
 
                                 {/* Name & Last Name */}
                                 <View className="flex-row gap-3">
                                     <View className="flex-1">
-                                        <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Nombre</Text>
+                                        <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Nombre</Text>
                                         <TextInput
                                             value={firstName}
                                             onChangeText={setFirstName}
                                             placeholder="Tu nombre"
-                                            className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-gray-800"
+                                            placeholderTextColor="#9CA3AF"
+                                            className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
                                         />
                                     </View>
                                     <View className="flex-1">
-                                        <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Apellidos</Text>
+                                        <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Apellidos</Text>
                                         <TextInput
                                             value={lastName}
                                             onChangeText={setLastName}
                                             placeholder="Tus apellidos"
-                                            className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-gray-800"
+                                            placeholderTextColor="#9CA3AF"
+                                            className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
                                         />
                                     </View>
                                 </View>
@@ -563,17 +565,17 @@ const App = () => {
 
                                 {/* Hobbies */}
                                 <View className="z-50">
-                                    <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Hobby Principal</Text>
+                                    <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Hobby Principal</Text>
                                     <TouchableOpacity
                                         onPress={() => setIsHobbyPickerOpen(!isHobbyPickerOpen)}
-                                        className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 flex-row justify-between items-center"
+                                        className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 flex-row justify-between items-center"
                                     >
-                                        <Text className={hobby ? "text-gray-800" : "text-gray-400"}>{hobby || "Selecciona un hobby"}</Text>
+                                        <Text className={hobby ? "text-gray-800 dark:text-white" : "text-gray-400"}>{hobby || "Selecciona un hobby"}</Text>
                                         <Icons.ChevronDown />
                                     </TouchableOpacity>
 
                                     {isHobbyPickerOpen && (
-                                        <View className="mt-1 bg-white border border-gray-200 rounded-xl shadow-lg z-50 max-h-48">
+                                        <View className="mt-1 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl shadow-lg z-50 max-h-48">
                                             <ScrollView nestedScrollEnabled>
                                                 {HOBBIES.map((h) => (
                                                     <TouchableOpacity
@@ -617,11 +619,11 @@ const App = () => {
                 </View>
 
                 {/* Page 2: Profile Preview */}
-                <View className="w-screen bg-slate-50">
+                <View className="w-screen bg-slate-50 dark:bg-slate-900">
                     <ScrollView className="flex-1">
                         <View className="p-6 flex-1 justify-center">
-                            <View className="bg-white rounded-2xl shadow-lg border border-gray-200 p-8">
-                                <Text className="text-lg font-bold text-gray-800 mb-6 text-center">Así te verán los demás</Text>
+                            <View className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-8">
+                                <Text className="text-lg font-bold text-gray-800 dark:text-white mb-6 text-center">Así te verán los demás</Text>
                                 <View className="items-center">
                                     <View className="w-32 h-32 rounded-full bg-gray-200 overflow-hidden mb-4 border-4 border-indigo-100">
                                         {profileImage ? (
@@ -632,11 +634,11 @@ const App = () => {
                                             </Svg>
                                         )}
                                     </View>
-                                    <Text className="text-2xl font-black text-gray-800 mb-1">{firstName || 'Nombre'} {lastName || ''}</Text>
+                                    <Text className="text-2xl font-black text-gray-800 dark:text-white mb-1">{firstName || 'Nombre'} {lastName || ''}</Text>
                                     <Text className="text-sm text-indigo-600 font-bold mb-4">@{username || 'usuario'}</Text>
 
-                                    <View className="bg-gray-50 p-4 rounded-xl w-full mb-6">
-                                        <Text className="text-gray-600 text-center italic leading-relaxed">"{description || 'Sin descripción'}"</Text>
+                                    <View className="bg-gray-50 dark:bg-slate-700 p-4 rounded-xl w-full mb-6">
+                                        <Text className="text-gray-600 dark:text-gray-200 text-center italic leading-relaxed">"{description || 'Sin descripción'}"</Text>
                                     </View>
 
                                     <View className="flex-row flex-wrap justify-center gap-2">
@@ -678,9 +680,9 @@ const App = () => {
     const renderDiscover = () => (
         <ScrollView className="flex-1 p-4">
             <View className="flex-col md:flex-row gap-6">
-                <View className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6 mb-6">
-                    <Text className="text-lg font-bold text-gray-800 mb-1">Nuevo Plan</Text>
-                    <Text className="text-sm text-gray-500 mb-5">Propón algo y a ver quién se anima.</Text>
+                <View className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-200 dark:border-slate-800 p-6 mb-6">
+                    <Text className="text-lg font-bold text-gray-800 dark:text-white mb-1">Nuevo Plan</Text>
+                    <Text className="text-sm text-gray-500 dark:text-gray-400 mb-5">Propón algo y a ver quién se anima.</Text>
 
                     <View className="space-y-4">
                         <View>
@@ -689,7 +691,8 @@ const App = () => {
                                 value={newAdventure.title}
                                 onChangeText={text => setNewAdventure({ ...newAdventure, title: text })}
                                 placeholder="Ej: Cañas en el centro..."
-                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm"
+                                placeholderTextColor="#9CA3AF"
+                                className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm text-gray-800 dark:text-white"
                             />
                         </View>
 
@@ -698,9 +701,9 @@ const App = () => {
                                 <Text className="text-xs font-bold text-gray-500 uppercase mb-1">Categoría</Text>
                                 <TouchableOpacity
                                     onPress={() => setIsCategoryPickerOpen(true)}
-                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-3 flex-row justify-between items-center"
+                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-3 py-3 flex-row justify-between items-center"
                                 >
-                                    <Text className="text-sm text-gray-800">{newAdventure.category}</Text>
+                                    <Text className="text-sm text-gray-800 dark:text-white">{newAdventure.category}</Text>
                                     <Icons.ChevronDown />
                                 </TouchableOpacity>
                             </View>
@@ -710,8 +713,9 @@ const App = () => {
                                     value={newAdventure.maxParticipants}
                                     onChangeText={text => setNewAdventure({ ...newAdventure, maxParticipants: text.replace(/[^0-9]/g, '') })}
                                     placeholder="Opcional"
+                                    placeholderTextColor="#9CA3AF"
                                     keyboardType="numeric"
-                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-3 text-sm"
+                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-3 py-3 text-sm text-gray-800 dark:text-white"
                                 />
                             </View>
                         </View>
@@ -721,10 +725,10 @@ const App = () => {
                                 <Text className="text-xs font-bold text-gray-500 uppercase mb-1" numberOfLines={1}>Ubicacion de la actividad</Text>
                                 <TouchableOpacity
                                     onPress={openMap}
-                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 justify-center"
+                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 justify-center"
                                     style={{ height: 50 }}
                                 >
-                                    <Text className={newAdventure.location ? "text-sm text-gray-800" : "text-sm text-gray-400"} numberOfLines={1}>
+                                    <Text className={newAdventure.location ? "text-sm text-gray-800 dark:text-white" : "text-sm text-gray-400"} numberOfLines={1}>
                                         {newAdventure.location || "¿Dónde?"}
                                     </Text>
                                 </TouchableOpacity>
@@ -733,10 +737,10 @@ const App = () => {
                                 <Text className="text-xs font-bold text-gray-500 uppercase mb-1" numberOfLines={1}>fecha y hora</Text>
                                 <TouchableOpacity
                                     onPress={showDatepicker}
-                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 justify-center"
+                                    className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 justify-center"
                                     style={{ height: 50 }} // Altura aproximada del TextInput para alinear
                                 >
-                                    <Text className={newAdventure.when ? "text-sm text-gray-800" : "text-sm text-gray-400"}>
+                                    <Text className={newAdventure.when ? "text-sm text-gray-800 dark:text-white" : "text-sm text-gray-400"}>
                                         {newAdventure.when || "Elige fecha..."}
                                     </Text>
                                 </TouchableOpacity>
@@ -763,7 +767,8 @@ const App = () => {
                                 value={newAdventure.details}
                                 onChangeText={text => setNewAdventure({ ...newAdventure, details: text })}
                                 placeholder="Cuéntanos más para convencer a la gente..."
-                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 text-sm"
+                                placeholderTextColor="#9CA3AF"
+                                className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-sm text-gray-800 dark:text-white"
                                 style={{ textAlignVertical: 'top' }}
                             />
                         </View>
@@ -799,7 +804,7 @@ const App = () => {
                         const isFull = item.maxParticipants && item.participants.length >= item.maxParticipants;
 
                         return (
-                            <View key={item.id} className="bg-white rounded-2xl shadow-sm overflow-hidden border border-gray-100 flex flex-col mb-4">
+                            <View key={item.id} className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm overflow-hidden border border-gray-100 dark:border-slate-800 flex flex-col mb-4">
                                 <TouchableOpacity
                                     className="p-5 flex-grow"
                                     onPress={() => setSelectedAdventure(item)}
@@ -812,30 +817,30 @@ const App = () => {
                                             </Text>
                                         </View>
                                         {isMe && (
-                                            <View className="bg-gray-100 px-2 py-1 rounded-full">
-                                                <Text className="text-xs text-gray-500">Tu plan</Text>
+                                            <View className="bg-gray-100 dark:bg-slate-800 px-2 py-1 rounded-full">
+                                                <Text className="text-xs text-gray-500 dark:text-gray-400">Tu plan</Text>
                                             </View>
                                         )}
                                     </View>
-                                    <Text className="text-xl font-bold text-gray-800 mb-2 leading-tight">{item.title}</Text>
-                                    <Text className="text-gray-600 text-sm mb-4" numberOfLines={3}>{item.details}</Text>
+                                    <Text className="text-xl font-bold text-gray-800 dark:text-white mb-2 leading-tight">{item.title}</Text>
+                                    <Text className="text-gray-600 dark:text-gray-300 text-sm mb-4" numberOfLines={3}>{item.details}</Text>
 
                                     <View className="flex-col space-y-1">
                                         <View className="flex-row items-center">
                                             <Icons.MapPin />
-                                            <Text className="text-xs text-gray-500">{item.location || 'Ubicación pendiente'}</Text>
+                                            <Text className="text-xs text-gray-500 dark:text-gray-400">{item.location || 'Ubicación pendiente'}</Text>
                                         </View>
                                         <View className="flex-row items-center">
                                             <Icons.Calendar />
-                                            <Text className="text-xs text-gray-500">{item.when || item.timestamp.toLocaleDateString()}</Text>
+                                            <Text className="text-xs text-gray-500 dark:text-gray-400">{item.when || item.timestamp.toLocaleDateString()}</Text>
                                         </View>
                                     </View>
                                 </TouchableOpacity>
 
-                                <View className="bg-gray-50 px-5 py-3 border-t border-gray-100 flex-row justify-between items-center">
+                                <View className="bg-gray-50 dark:bg-slate-950 px-5 py-3 border-t border-gray-100 dark:border-slate-800 flex-row justify-between items-center">
                                     <View className="flex-row items-center">
                                         <Icons.UserGroup />
-                                        <Text className="text-gray-700 text-sm font-medium ml-1">
+                                        <Text className="text-gray-700 dark:text-gray-300 text-sm font-medium ml-1">
                                             {item.participants.length}
                                             {item.maxParticipants ? ` / ${item.maxParticipants}` : ''}
                                         </Text>
@@ -865,7 +870,7 @@ const App = () => {
                     })}
 
                     {adventures.length === 0 && !loading && (
-                        <View className="items-center py-20 bg-white rounded-3xl border-2 border-dashed border-gray-200">
+                        <View className="items-center py-20 bg-white dark:bg-slate-900 rounded-3xl border-2 border-dashed border-gray-200 dark:border-slate-800">
                             <Text className="text-6xl mb-4">🦗</Text>
                             <Text className="text-xl font-bold text-gray-400">Todo muy tranquilo...</Text>
                             <Text className="text-gray-400">¡Sé el primero en romper el hielo!</Text>
@@ -885,9 +890,9 @@ const App = () => {
                         activeOpacity={1}
                         onPress={() => setIsCategoryPickerOpen(false)}
                     >
-                        <View className="bg-white rounded-2xl w-full max-h-[50%] overflow-hidden">
-                            <View className="p-4 border-b border-gray-100 flex-row justify-between items-center">
-                                <Text className="font-bold text-lg text-gray-800">Selecciona Categoría</Text>
+                        <View className="bg-white dark:bg-slate-900 rounded-2xl w-full max-h-[50%] overflow-hidden">
+                            <View className="p-4 border-b border-gray-100 dark:border-slate-800 flex-row justify-between items-center">
+                                <Text className="font-bold text-lg text-gray-800 dark:text-white">Selecciona Categoría</Text>
                                 <TouchableOpacity onPress={() => setIsCategoryPickerOpen(false)}>
                                     <Text className="text-indigo-600 font-bold">Cerrar</Text>
                                 </TouchableOpacity>
@@ -900,9 +905,9 @@ const App = () => {
                                             setNewAdventure({ ...newAdventure, category: h });
                                             setIsCategoryPickerOpen(false);
                                         }}
-                                        className="px-4 py-4 border-b border-gray-100 last:border-0 active:bg-gray-50"
+                                        className="px-4 py-4 border-b border-gray-100 dark:border-slate-800 last:border-0 active:bg-gray-50 dark:active:bg-slate-800"
                                     >
-                                        <Text className="text-gray-700 text-base">{h}</Text>
+                                        <Text className="text-gray-700 dark:text-gray-300 text-base">{h}</Text>
                                     </TouchableOpacity>
                                 ))}
                             </ScrollView>
@@ -970,7 +975,7 @@ const App = () => {
                     >
                         <TouchableWithoutFeedback>
                             <Animated.View
-                                className="bg-white rounded-t-3xl h-[85%] p-6"
+                                className="bg-white dark:bg-slate-900 rounded-t-3xl h-[85%] p-6 shadow-2xl"
                                 style={{ transform: [{ translateY: slideAnim }] }}
                             >
                                 <View className="items-center mb-4 py-2" {...panResponder.panHandlers}>
@@ -988,7 +993,7 @@ const App = () => {
                                                 </View>
                                             </View>
 
-                                            <Text className="text-3xl font-black text-gray-800 mb-6 leading-tight">
+                                            <Text className="text-3xl font-black text-gray-800 dark:text-white mb-6 leading-tight">
                                                 {selectedAdventure.title}
                                             </Text>
 
@@ -996,31 +1001,31 @@ const App = () => {
                                                 {/* Creator Info */}
                                                 <TouchableOpacity
                                                     onPress={() => setSelectedUserProfile({ id: selectedAdventure.creatorId, name: selectedAdventure.creatorId })}
-                                                    className="flex-row items-center bg-gray-50 p-4 rounded-xl border border-gray-100 active:bg-gray-100"
+                                                    className="flex-row items-center bg-gray-50 dark:bg-slate-800 p-4 rounded-xl border border-gray-100 dark:border-slate-700 active:bg-gray-100 dark:active:bg-slate-700"
                                                 >
-                                                    <View className="w-12 h-12 bg-gray-200 rounded-full items-center justify-center mr-4 border-2 border-white">
-                                                        <Icons.Profile className="text-gray-400" />
+                                                    <View className="w-12 h-12 bg-gray-200 dark:bg-slate-600 rounded-full items-center justify-center mr-4 border-2 border-white dark:border-slate-500">
+                                                        <Icons.Profile className="text-gray-400 dark:text-gray-300" />
                                                     </View>
                                                     <View>
-                                                        <Text className="text-xs text-gray-500 uppercase font-bold">Organizado por</Text>
-                                                        <Text className="text-base font-bold text-gray-800">@{selectedAdventure.creatorId}</Text>
+                                                        <Text className="text-xs text-gray-500 dark:text-gray-400 uppercase font-bold">Organizado por</Text>
+                                                        <Text className="text-base font-bold text-gray-800 dark:text-white">@{selectedAdventure.creatorId}</Text>
                                                         <Text className="text-xs text-indigo-500 font-bold mt-0.5">Ver perfil completo</Text>
                                                     </View>
                                                 </TouchableOpacity>
 
                                                 {/* Time & Location */}
                                                 <View className="flex-row space-x-4">
-                                                    <View className="flex-1 bg-blue-50 p-4 rounded-xl border border-blue-100">
+                                                    <View className="flex-1 bg-blue-50 dark:bg-blue-900/20 p-4 rounded-xl border border-blue-100 dark:border-blue-900/50">
                                                         <Icons.Calendar />
-                                                        <Text className="text-xs text-blue-500 font-bold mt-2 uppercase">Cuándo</Text>
-                                                        <Text className="text-gray-800 font-bold">
+                                                        <Text className="text-xs text-blue-500 dark:text-blue-400 font-bold mt-2 uppercase">Cuándo</Text>
+                                                        <Text className="text-gray-800 dark:text-white font-bold">
                                                             {selectedAdventure.when || selectedAdventure.timestamp.toLocaleDateString()}
                                                         </Text>
                                                     </View>
-                                                    <View className="flex-1 bg-teal-50 p-4 rounded-xl border border-teal-100">
+                                                    <View className="flex-1 bg-teal-50 dark:bg-teal-900/20 p-4 rounded-xl border border-teal-100 dark:border-teal-900/50">
                                                         <Icons.MapPin />
-                                                        <Text className="text-xs text-teal-600 font-bold mt-2 uppercase">Dónde</Text>
-                                                        <Text className="text-gray-800 font-bold">
+                                                        <Text className="text-xs text-teal-600 dark:text-teal-400 font-bold mt-2 uppercase">Dónde</Text>
+                                                        <Text className="text-gray-800 dark:text-white font-bold">
                                                             {selectedAdventure.location || "Por definir"}
                                                         </Text>
                                                     </View>
@@ -1028,8 +1033,8 @@ const App = () => {
 
                                                 {/* Description */}
                                                 <View>
-                                                    <Text className="text-lg font-bold text-gray-800 mb-2">¿De qué va el plan?</Text>
-                                                    <Text className="text-gray-600 text-base leading-relaxed">
+                                                    <Text className="text-lg font-bold text-gray-800 dark:text-white mb-2">¿De qué va el plan?</Text>
+                                                    <Text className="text-gray-600 dark:text-gray-300 text-base leading-relaxed">
                                                         {selectedAdventure.details}
                                                     </Text>
                                                 </View>
@@ -1037,9 +1042,9 @@ const App = () => {
                                                 {/* Participants */}
                                                 <View>
                                                     <View className="flex-row justify-between items-center mb-3">
-                                                        <Text className="text-lg font-bold text-gray-800">Apuntados</Text>
-                                                        <View className="bg-gray-100 px-2 py-1 rounded-full">
-                                                            <Text className="text-xs font-bold text-gray-600">
+                                                        <Text className="text-lg font-bold text-gray-800 dark:text-white">Apuntados</Text>
+                                                        <View className="bg-gray-100 dark:bg-slate-800 px-2 py-1 rounded-full">
+                                                            <Text className="text-xs font-bold text-gray-600 dark:text-gray-400">
                                                                 {selectedAdventure.participants.length}
                                                                 {selectedAdventure.maxParticipants ? ` / ${selectedAdventure.maxParticipants}` : ''}
                                                             </Text>
@@ -1270,7 +1275,7 @@ const App = () => {
 
     if (authMode === 'login' || authMode === 'register') {
         return (
-            <SafeAreaView className="flex-1 bg-white justify-center p-6">
+            <SafeAreaView className="flex-1 bg-white dark:bg-slate-900 justify-center p-6">
                 <StatusBar barStyle="dark-content" />
                 <View className="items-center mb-10">
                     <Image
@@ -1278,7 +1283,7 @@ const App = () => {
                         style={{ width: 100, height: 100, borderRadius: 20 }}
                         className="mb-4"
                     />
-                    <Text className="text-4xl font-black tracking-tighter text-gray-800">Yavoy</Text>
+                    <Text className="text-4xl font-black tracking-tighter text-gray-800 dark:text-white">Yavoy</Text>
                     <Text className="text-gray-500 mt-2">¿Te apuntas o qué?</Text>
                 </View>
 
@@ -1287,17 +1292,19 @@ const App = () => {
 
                     <TextInput
                         placeholder="Correo electrónico"
+                        placeholderTextColor="#9CA3AF"
                         value={email}
                         onChangeText={setEmail}
                         autoCapitalize="none"
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3.5"
+                        className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3.5 text-gray-800 dark:text-white"
                     />
                     <TextInput
                         placeholder="Contraseña"
+                        placeholderTextColor="#9CA3AF"
                         value={password}
                         onChangeText={setPassword}
                         secureTextEntry
-                        className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3.5"
+                        className="w-full bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3.5 text-gray-800 dark:text-white"
                     />
 
                     {authMode === 'register' && (
