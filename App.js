@@ -3,6 +3,11 @@ import { View, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, Scro
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { styled, useColorScheme } from 'nativewind';
+const StyledSafeAreaView = styled(SafeAreaView);
+import { auth } from './firebaseConfig';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile } from 'firebase/auth';
+
+
 import * as ImagePicker from 'expo-image-picker';
 import DateTimePicker from '@react-native-community/datetimepicker';
 
@@ -337,18 +342,19 @@ const App = () => {
     };
 
     const handleLogin = async () => {
+        if (!email || !password) {
+            setError("Por favor ingresa correo y contraseña");
+            return;
+        }
         setLoading(true);
         setError(null);
-        // Simulate Login
-        setTimeout(() => {
-            setUser({
-                uid: 'mock-user-id',
-                email: email || 'demo@yavoy.com',
-                username: 'Usuario Demo',
-            });
-            setAuthMode('app');
+        try {
+            await signInWithEmailAndPassword(auth, email, password);
+            // Auth state listener will handle redirection
+        } catch (e) {
+            setError("Error al iniciar sesión: " + e.message);
             setLoading(false);
-        }, 1000);
+        }
     };
 
     const handleRegister = async () => {
@@ -358,25 +364,46 @@ const App = () => {
         }
         setLoading(true);
         setError(null);
-        // Simulate Register
-        setTimeout(() => {
-            setUser({
-                uid: 'mock-user-id-' + Date.now(),
-                email: email,
-                username: username,
+        try {
+            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+            await updateProfile(userCredential.user, {
+                displayName: username
             });
-            setAuthMode('app');
+            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta ha sido creada.`);
+            // Auth state listener handles redirect
+        } catch (e) {
+            setError("Error al registrarse: " + e.message);
             setLoading(false);
-            Alert.alert("¡Bienvenido!", `Hola ${username}, tu cuenta local ha sido creada.`);
-        }, 1000);
+        }
     };
 
     const handleLogout = async () => {
-        setUser(null);
-        setAuthMode('login');
-        setEmail('');
-        setPassword('');
+        try {
+            await signOut(auth);
+        } catch (e) {
+            console.error("Error signing out: ", e);
+        }
     };
+
+    // Firebase Session Persistence
+    useEffect(() => {
+        const unsubscribe = onAuthStateChanged(auth, (user) => {
+            if (user) {
+                setUser({
+                    uid: user.uid,
+                    email: user.email,
+                    username: user.displayName || 'Usuario',
+                    photoURL: user.photoURL
+                });
+                setAuthMode('app');
+            } else {
+                setUser(null);
+                setAuthMode('login');
+            }
+            setLoading(false);
+        });
+        return unsubscribe;
+    }, []);
 
     const handleCreate = async () => {
         if (!user) return;
@@ -464,9 +491,10 @@ const App = () => {
     };
 
     const renderProfile = () => (
-        <View className="flex-1 bg-slate-50 dark:bg-slate-900">
+
+        <View className="flex-1 bg-white dark:bg-black">
             {/* Indicators */}
-            <View className="flex-row justify-center items-center py-4 space-x-2 bg-white dark:bg-slate-800 border-b border-gray-100 dark:border-slate-800 z-10">
+            <View className="flex-row justify-center items-center py-4 space-x-2 bg-white dark:bg-zinc-900 border-b border-gray-100 dark:border-zinc-800 z-10">
                 <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 0 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300 dark:bg-slate-600'}`} />
                 <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 1 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300 dark:bg-slate-600'}`} />
             </View>
@@ -619,10 +647,10 @@ const App = () => {
                 </View>
 
                 {/* Page 2: Profile Preview */}
-                <View className="w-screen bg-slate-50 dark:bg-slate-900">
+                <View className="w-screen bg-white dark:bg-black">
                     <ScrollView className="flex-1">
                         <View className="p-6 flex-1 justify-center">
-                            <View className="bg-white dark:bg-slate-800 rounded-2xl shadow-lg border border-gray-200 dark:border-slate-700 p-8">
+                            <View className="bg-white dark:bg-zinc-900 rounded-2xl shadow-lg border border-gray-200 dark:border-zinc-800 p-8">
                                 <Text className="text-lg font-bold text-gray-800 dark:text-white mb-6 text-center">Así te verán los demás</Text>
                                 <View className="items-center">
                                     <View className="w-32 h-32 rounded-full bg-gray-200 overflow-hidden mb-4 border-4 border-indigo-100">
@@ -680,7 +708,7 @@ const App = () => {
     const renderDiscover = () => (
         <ScrollView className="flex-1 p-4">
             <View className="flex-col md:flex-row gap-6">
-                <View className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-200 dark:border-slate-800 p-6 mb-6">
+                <View className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-200 dark:border-zinc-800 p-6 mb-6">
                     <Text className="text-lg font-bold text-gray-800 dark:text-white mb-1">Nuevo Plan</Text>
                     <Text className="text-sm text-gray-500 dark:text-gray-400 mb-5">Propón algo y a ver quién se anima.</Text>
 
@@ -804,7 +832,7 @@ const App = () => {
                         const isFull = item.maxParticipants && item.participants.length >= item.maxParticipants;
 
                         return (
-                            <View key={item.id} className="bg-white dark:bg-slate-900 rounded-2xl shadow-sm overflow-hidden border border-gray-100 dark:border-slate-800 flex flex-col mb-4">
+                            <View key={item.id} className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm overflow-hidden border border-gray-100 dark:border-zinc-800 flex flex-col mb-4">
                                 <TouchableOpacity
                                     className="p-5 flex-grow"
                                     onPress={() => setSelectedAdventure(item)}
@@ -837,7 +865,7 @@ const App = () => {
                                     </View>
                                 </TouchableOpacity>
 
-                                <View className="bg-gray-50 dark:bg-slate-950 px-5 py-3 border-t border-gray-100 dark:border-slate-800 flex-row justify-between items-center">
+                                <View className="bg-gray-50 dark:bg-black px-5 py-3 border-t border-gray-100 dark:border-zinc-800 flex-row justify-between items-center">
                                     <View className="flex-row items-center">
                                         <Icons.UserGroup />
                                         <Text className="text-gray-700 dark:text-gray-300 text-sm font-medium ml-1">
@@ -1177,21 +1205,26 @@ const App = () => {
     );
 
     const renderPlaceholder = (title, icon) => (
-        <View className="flex-1 justify-center items-center bg-slate-50 dark:bg-slate-950">
+        <View className="flex-1 justify-center items-center bg-white dark:bg-slate-950">
             <Text className="text-6xl mb-4">{icon}</Text>
             <Text className="text-2xl font-bold text-gray-800 dark:text-white">{title}</Text>
             <Text className="text-gray-500 dark:text-gray-400 mt-2">Próximamente...</Text>
         </View>
     );
 
-    const { colorScheme, toggleColorScheme } = useColorScheme();
+    const { colorScheme, setColorScheme } = useColorScheme();
+
+    // Force Light Mode
+    useEffect(() => {
+        setColorScheme('light');
+    }, []);
 
     const renderSettings = () => (
-        <ScrollView className="flex-1 bg-slate-50 dark:bg-slate-900">
+        <ScrollView className="flex-1 bg-white dark:bg-black">
             <View className="p-6 space-y-6">
 
                 {/* Account Section */}
-                <View className="bg-white dark:bg-slate-800 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-slate-700">
+                <View className="bg-white dark:bg-zinc-900 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-zinc-800">
                     <Text className="text-sm font-bold text-gray-400 dark:text-gray-500 uppercase mb-4">Mi Cuenta</Text>
 
                     <View className="flex-row items-center mb-6">
@@ -1218,23 +1251,11 @@ const App = () => {
                 </View>
 
                 {/* Preferences Section */}
-                <View className="bg-white dark:bg-slate-800 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-slate-700">
+                <View className="bg-white dark:bg-zinc-900 rounded-2xl p-5 shadow-sm border border-gray-100 dark:border-zinc-800">
                     <Text className="text-sm font-bold text-gray-400 dark:text-gray-500 uppercase mb-4">Preferencias</Text>
 
                     <View className="flex-row justify-between items-center mb-4 border-b border-gray-50 dark:border-slate-700 pb-4">
-                        <View className="flex-row items-center">
-                            <Text className="text-2xl mr-3">🌙</Text>
-                            <View>
-                                <Text className="text-base font-bold text-gray-800 dark:text-white">Modo Oscuro</Text>
-                                <Text className="text-xs text-gray-500 dark:text-gray-400">Cambia el aspecto de la app</Text>
-                            </View>
-                        </View>
-                        <TouchableOpacity
-                            onPress={toggleColorScheme}
-                            className={`w-12 h-7 rounded-full justify-center px-1 ${colorScheme === 'dark' ? 'bg-indigo-500' : 'bg-gray-300'}`}
-                        >
-                            <View className={`w-5 h-5 bg-white rounded-full shadow-sm transform transition-all ${colorScheme === 'dark' ? 'translate-x-5' : 'translate-x-0'}`} />
-                        </TouchableOpacity>
+                        {/* Hidden Dark Mode Toggle */}
                     </View>
 
                     <TouchableOpacity
@@ -1275,7 +1296,7 @@ const App = () => {
 
     if (authMode === 'login' || authMode === 'register') {
         return (
-            <SafeAreaView className="flex-1 bg-white dark:bg-slate-900 justify-center p-6">
+            <SafeAreaView className="flex-1 bg-white dark:bg-black justify-center p-6">
                 <StatusBar barStyle="dark-content" />
                 <View className="items-center mb-10">
                     <Image
@@ -1362,11 +1383,11 @@ const App = () => {
     }
 
     return (
-        <SafeAreaView className="flex-1 bg-slate-50 pt-8">
+        <StyledSafeAreaView className="flex-1 bg-white pt-8">
             <StatusBar barStyle="dark-content" />
 
             {/* Header */}
-            <View className="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800 px-4 py-3 shadow-sm z-50">
+            <View className="bg-white dark:bg-black border-b border-gray-200 dark:border-zinc-800 px-4 py-3 shadow-sm z-50">
                 <View className="flex-row justify-between items-center">
                     <View className="flex-row items-center space-x-2">
                         <Image
@@ -1382,7 +1403,7 @@ const App = () => {
             </View>
 
             {/* Content Area */}
-            <View className="flex-1 bg-slate-50 dark:bg-slate-950">
+            <View className="flex-1 bg-white dark:bg-black">
                 {currentTab === 'discover' && renderDiscover()}
                 {currentTab === 'profile' && renderProfile()}
                 {currentTab === 'settings' && renderSettings()}
@@ -1390,7 +1411,7 @@ const App = () => {
             </View>
 
             {/* Bottom Navigation Bar */}
-            <View className="bg-white dark:bg-slate-900 border-t border-gray-200 dark:border-slate-800 flex-row justify-around items-center pb-6 pt-3 h-[10%]">
+            <View className="bg-white dark:bg-black border-t border-gray-200 dark:border-zinc-800 flex-row justify-around items-center pb-6 pt-3 h-[10%]">
                 <TouchableOpacity onPress={() => setCurrentTab('discover')} className="items-center">
                     <Icons.Discover active={currentTab === 'discover'} />
                     <Text className={`text-xs mt-1 ${currentTab === 'discover' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Descubre</Text>
@@ -1408,7 +1429,7 @@ const App = () => {
                     <Text className={`text-xs mt-1 ${currentTab === 'settings' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Ajustes</Text>
                 </TouchableOpacity>
             </View>
-        </SafeAreaView>
+        </StyledSafeAreaView>
     );
 };
 
