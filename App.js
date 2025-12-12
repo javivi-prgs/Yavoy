@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, ScrollView, StatusBar, ActivityIndicator, Alert, Image, Modal, Platform, Animated, Dimensions, PanResponder } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, ScrollView, StatusBar, ActivityIndicator, Alert, Image, Modal, Platform, Animated, Dimensions, PanResponder, KeyboardAvoidingView, Keyboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { styled, useColorScheme } from 'nativewind';
@@ -95,10 +95,15 @@ const Icons = {
         <Svg className={`h-6 w-6 ${active ? 'text-indigo-600' : 'text-gray-400'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
         </Svg>
+    ),
+    Filter: () => (
+        <Svg className="h-5 w-5 text-gray-600 dark:text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <Path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+        </Svg>
     )
 };
 
-const HOBBIES = ["Deporte", "Música", "Viajar", "Cine", "Lectura", "Cocina", "Videojuegos", "Fotografía", "Arte", "Otro"];
+const HOBBIES = ["Deporte", "Música", "Viajar", "Cine", "Lectura", "Cocina", "Videojuegos", "Fotografía", "Arte", "Fiesta", "Cultura", "Cita", "Gastronomía", "Otro"];
 
 const App = () => {
     const [user, setUser] = useState(null);
@@ -107,6 +112,27 @@ const App = () => {
     const [adventures, setAdventures] = useState([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
+    const [isKeyboardVisible, setKeyboardVisible] = useState(false);
+
+    useEffect(() => {
+        const keyboardDidShowListener = Keyboard.addListener(
+            'keyboardDidShow',
+            () => {
+                setKeyboardVisible(true);
+            }
+        );
+        const keyboardDidHideListener = Keyboard.addListener(
+            'keyboardDidHide',
+            () => {
+                setKeyboardVisible(false);
+            }
+        );
+
+        return () => {
+            keyboardDidHideListener.remove();
+            keyboardDidShowListener.remove();
+        };
+    }, []);
 
     // Initial Mock Data
     useEffect(() => {
@@ -147,12 +173,19 @@ const App = () => {
     const [sex, setSex] = useState('Hombre'); // Hombre, Mujer, Otro
     const [messages, setMessages] = useState([]); // Mock messages
     const [plans, setPlans] = useState([]); // Plans from Firestore
+    const [selectedCategory, setSelectedCategory] = useState('Todos');
+    const [isFiltersModalVisible, setFiltersModalVisible] = useState(false);
+    const [filterMinParticipants, setFilterMinParticipants] = useState('');
+    const [filterMaxParticipants, setFilterMaxParticipants] = useState('');
+    const [isCategoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
     const [isCreateModalVisible, setCreateModalVisible] = useState(false);
     const [newPlanTitle, setNewPlanTitle] = useState('');
     const [newPlanDesc, setNewPlanDesc] = useState('');
+    const [newPlanLocation, setNewPlanLocation] = useState('');
     const [newPlanDate, setNewPlanDate] = useState(new Date());
     const [newPlanMaxParticipants, setNewPlanMaxParticipants] = useState('');
     const [newPlanCategory, setNewPlanCategory] = useState(HOBBIES[0]);
+    const [customCategory, setCustomCategory] = useState('');
     const [showDatePicker, setShowDatePicker] = useState(false);
     // Profile Edit States
     const [profileImage, setProfileImage] = useState(null);
@@ -346,28 +379,15 @@ const App = () => {
     const [showPicker, setShowPicker] = useState(false);
 
     const onDateChange = (event, selectedDate) => {
-        const currentDate = selectedDate || date;
+        const currentDate = selectedDate || newPlanDate;
         setShowPicker(Platform.OS === 'ios');
-        setDate(currentDate);
+        setNewPlanDate(currentDate);
 
         if (event.type === 'set' || Platform.OS === 'ios') {
-            if (mode === 'date') {
-                setMode('time');
-                setTimeout(() => setShowPicker(true), 100);
-            } else {
-                setMode('date');
-                const day = currentDate.getDate().toString().padStart(2, '0');
-                const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
-                const year = currentDate.getFullYear();
-                const hours = currentDate.getHours().toString().padStart(2, '0');
-                const minutes = currentDate.getMinutes().toString().padStart(2, '0');
-                const formatted = `${day}/${month}/${year} ${hours}:${minutes}`;
-                setNewAdventure(prev => ({ ...prev, when: formatted }));
-                if (Platform.OS !== 'ios') setShowPicker(false);
-            }
+            // No sequential switching anymore
+            if (Platform.OS !== 'ios') setShowPicker(false);
         } else {
             setShowPicker(false);
-            setMode('date');
         }
     };
 
@@ -516,17 +536,17 @@ const App = () => {
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
             if (user) {
                 let currentUsername = user.displayName;
+                let userData = {};
 
-                // If displayName is missing (race condition on register), fetch from Firestore
-                if (!currentUsername) {
-                    try {
-                        const userDoc = await getDoc(doc(db, "users", user.uid));
-                        if (userDoc.exists()) {
-                            currentUsername = userDoc.data().username;
-                        }
-                    } catch (e) {
-                        console.error("Error fetching fallback username:", e);
+                // Include detailed user data fetch here to ensure we have it for the profile
+                try {
+                    const userDoc = await getDoc(doc(db, "users", user.uid));
+                    if (userDoc.exists()) {
+                        userData = userDoc.data();
+                        currentUsername = userData.username || currentUsername;
                     }
+                } catch (e) {
+                    console.error("Error fetching detailed user data:", e);
                 }
 
                 setUser({
@@ -535,6 +555,15 @@ const App = () => {
                     username: currentUsername || 'Usuario',
                     photoURL: user.photoURL
                 });
+
+                // Populate Profile Form State
+                setUsername(currentUsername || '');
+                setFirstName(userData.firstName || '');
+                setLastName(userData.lastName || '');
+                setDescription(userData.bio || '');
+                setSavedHobbies(userData.hobbies || []);
+                setProfileImage(user.photoURL || null);
+
                 setAuthMode('app');
             } else {
                 setUser(null);
@@ -578,8 +607,9 @@ const App = () => {
             const planData = {
                 title: newPlanTitle,
                 description: newPlanDesc,
+                location: newPlanLocation,
                 date: newPlanDate.toISOString(),
-                category: newPlanCategory,
+                category: newPlanCategory === 'Otro' ? (customCategory.trim() || 'Otro') : newPlanCategory,
                 maxParticipants: newPlanMaxParticipants ? parseInt(newPlanMaxParticipants) : null,
                 createdBy: user.uid,
                 creatorName: user.username || 'Anónimo',
@@ -594,8 +624,10 @@ const App = () => {
             setCreateModalVisible(false);
             setNewPlanTitle('');
             setNewPlanDesc('');
+            setNewPlanLocation('');
             setNewPlanMaxParticipants('');
             setNewPlanCategory(HOBBIES[0]);
+            setCustomCategory('');
             Alert.alert("¡Éxito!", "Plan creado correctamente");
         } catch (e) {
             console.error("Error creating plan:", e);
@@ -989,32 +1021,185 @@ const App = () => {
 
     const renderDiscover = () => (
         <View className="flex-1 bg-white dark:bg-black">
-            {/* Categories */}
-            <View>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="py-4 pl-4 border-b border-gray-100 dark:border-zinc-900">
-                    {['Todos', 'Fiesta', 'Deporte', 'Cultura', 'Gastronomía'].map((cat, index) => (
-                        <TouchableOpacity key={index} className="mr-3 bg-gray-100 dark:bg-zinc-800 px-4 py-2 rounded-full">
-                            <Text className="text-gray-600 dark:text-gray-300 font-medium">{cat}</Text>
+            {/* Header & Filter Button */}
+            <View className="px-4 py-4 border-b border-gray-100 dark:border-zinc-900 flex-row justify-between items-center bg-white dark:bg-black">
+                <Text className="text-2xl font-bold text-gray-800 dark:text-white">Descubre</Text>
+
+                <TouchableOpacity
+                    onPress={() => setFiltersModalVisible(true)}
+                    className={`flex-row items-center px-4 py-2 rounded-full border ${selectedCategory !== 'Todos' ? 'bg-indigo-50 border-indigo-200' : 'bg-white border-gray-200'} dark:bg-zinc-800 dark:border-zinc-700 shadow-sm`}
+                >
+                    <Icons.Filter />
+                    <Text className={`ml-2 font-bold ${selectedCategory !== 'Todos' ? 'text-indigo-600' : 'text-gray-600 dark:text-gray-300'}`}>
+                        {selectedCategory === 'Todos' ? 'Filtros' : selectedCategory}
+                    </Text>
+                    {selectedCategory !== 'Todos' && (
+                        <TouchableOpacity
+                            onPress={() => setSelectedCategory('Todos')}
+                            className="ml-2 bg-indigo-200 rounded-full p-0.5"
+                        >
+                            <Text className="text-indigo-700 text-xs font-bold px-1">✕</Text>
                         </TouchableOpacity>
-                    ))}
-                </ScrollView>
+                    )}
+                </TouchableOpacity>
             </View>
+
+            {/* Filters Modal */}
+            <Modal
+                animationType="fade"
+                transparent={true}
+                visible={isFiltersModalVisible}
+                onRequestClose={() => setFiltersModalVisible(false)}
+            >
+                <TouchableOpacity
+                    className="flex-1 bg-black/50 justify-center items-center p-4"
+                    activeOpacity={1}
+                    onPress={() => setFiltersModalVisible(false)}
+                >
+                    <TouchableWithoutFeedback>
+                        <View className="bg-white dark:bg-zinc-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl">
+                            <View className="flex-row justify-between items-center mb-6">
+                                <Text className="text-xl font-bold text-gray-800 dark:text-white">Filtros Avanzados</Text>
+                                <TouchableOpacity onPress={() => setFiltersModalVisible(false)} className="bg-gray-100 dark:bg-zinc-800 p-2 rounded-full">
+                                    <Text className="text-gray-500 font-bold">✕</Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* Category Dropdown */}
+                            <View className="mb-6 z-50">
+                                <Text className="text-sm font-bold text-gray-500 mb-2 uppercase">Categoría</Text>
+                                <TouchableOpacity
+                                    onPress={() => setCategoryDropdownOpen(!isCategoryDropdownOpen)}
+                                    className="flex-row justify-between items-center bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl border border-gray-100 dark:border-zinc-700"
+                                >
+                                    <Text className="text-gray-800 dark:text-white font-medium">{selectedCategory}</Text>
+                                    <Icons.ChevronDown />
+                                </TouchableOpacity>
+
+                                {isCategoryDropdownOpen && (
+                                    <View className="bg-white dark:bg-zinc-800 rounded-xl shadow-xl border border-gray-100 dark:border-zinc-700 max-h-48 mt-2">
+                                        <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={true}>
+                                            {['Todos', ...HOBBIES.filter(h => h !== 'Otro' && ['Fiesta', 'Deporte', 'Cultura', 'Gastronomía'].includes(h)), ...HOBBIES.filter(h => !['Fiesta', 'Deporte', 'Cultura', 'Gastronomía', 'Otro'].includes(h)), 'Otro'].map((cat, index) => (
+                                                <TouchableOpacity
+                                                    key={index}
+                                                    onPress={() => {
+                                                        setSelectedCategory(cat);
+                                                        setCategoryDropdownOpen(false);
+                                                    }}
+                                                    className="px-4 py-3 border-b border-gray-50 dark:border-zinc-700 last:border-0 active:bg-gray-50 dark:active:bg-zinc-700"
+                                                >
+                                                    <Text className={`font-medium ${selectedCategory === cat ? 'text-indigo-600' : 'text-gray-700 dark:text-gray-300'}`}>
+                                                        {cat}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            ))}
+                                        </ScrollView>
+                                    </View>
+                                )}
+                            </View>
+
+                            {/* Participant Range */}
+                            <View className="mb-6 z-10">
+                                <Text className="text-sm font-bold text-gray-500 mb-2 uppercase">Cantidad de Personas</Text>
+                                <View className="flex-row gap-4">
+                                    <View className="flex-1">
+                                        <TextInput
+                                            className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700 text-center"
+                                            placeholder="Mín"
+                                            placeholderTextColor="#9CA3AF"
+                                            keyboardType="numeric"
+                                            value={filterMinParticipants}
+                                            onChangeText={setFilterMinParticipants}
+                                        />
+                                    </View>
+                                    <View className="justify-center">
+                                        <Text className="text-gray-400 font-bold">-</Text>
+                                    </View>
+                                    <View className="flex-1">
+                                        <TextInput
+                                            className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700 text-center"
+                                            placeholder="Máx"
+                                            placeholderTextColor="#9CA3AF"
+                                            keyboardType="numeric"
+                                            value={filterMaxParticipants}
+                                            onChangeText={setFilterMaxParticipants}
+                                        />
+                                    </View>
+                                </View>
+                            </View>
+
+                            <TouchableOpacity
+                                onPress={() => setFiltersModalVisible(false)}
+                                className="w-full bg-indigo-600 py-4 rounded-xl shadow-lg shadow-indigo-200"
+                            >
+                                <Text className="text-white text-center font-bold text-lg">Ver Resultados</Text>
+                            </TouchableOpacity>
+
+                        </View>
+                    </TouchableWithoutFeedback>
+                </TouchableOpacity>
+            </Modal>
 
             {/* Plans List */}
             <ScrollView className="flex-1 px-4 pt-4">
                 <Text className="text-xl font-bold text-gray-800 dark:text-white mb-4">Planes Cerca de Ti</Text>
 
-                {plans.length === 0 ? (
-                    <Text className="text-gray-500 text-center mt-10">No hay planes aún. ¡Crea el primero!</Text>
-                ) : (
-                    plans.map((plan) => (
+                {(() => {
+                    const filteredPlans = plans.filter(p => {
+                        const matchesCategory = selectedCategory === 'Todos' || p.category === selectedCategory;
+
+                        // Filter by Max Capacity (not current participants)
+                        const capacity = p.maxParticipants; // null means unlimited/infinity
+
+                        let matchesMin = true;
+                        if (filterMinParticipants !== '') {
+                            const minVal = parseInt(filterMinParticipants);
+                            // If capacity is unlimited (null), it definitely meets any finite minimum
+                            // If capacity is defined, it must be >= min
+                            matchesMin = capacity === null || capacity >= minVal;
+                        }
+
+                        let matchesMax = true;
+                        if (filterMaxParticipants !== '') {
+                            const maxVal = parseInt(filterMaxParticipants);
+                            // If capacity is unlimited (null), it CANNOT be <= a finite max (e.g. Infinity <= 10 is false)
+                            // If capacity is defined, it must be <= max
+                            matchesMax = capacity !== null && capacity <= maxVal;
+                        }
+
+                        // Hide if full (unless I am in it)
+                        const currentParticipants = p.participants.length;
+                        const isFull = capacity !== null && currentParticipants >= capacity;
+                        const amIParticipant = p.participants.includes(user?.uid);
+
+                        const isVisible = !isFull || amIParticipant;
+
+                        return matchesCategory && matchesMin && matchesMax && isVisible;
+                    });
+
+                    if (filteredPlans.length === 0) {
+                        return (
+                            <View className="py-10 items-center">
+                                <Text className="text-gray-500 text-center mb-2">No encontramos planes con esos filtros.</Text>
+                                <TouchableOpacity onPress={() => {
+                                    setSelectedCategory('Todos');
+                                    setFilterMinParticipants('');
+                                    setFilterMaxParticipants('');
+                                }}>
+                                    <Text className="text-indigo-500 font-bold">Limpiar filtros</Text>
+                                </TouchableOpacity>
+                            </View>
+                        );
+                    }
+
+                    return filteredPlans.map((plan) => (
                         <TouchableOpacity
                             key={plan.id}
                             onPress={() => setSelectedAdventure(plan)}
                             className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden"
                         >
                             <Image
-                                source={{ uri: 'https://images.unsplash.com/photo-1543007630-9710e4a00a20?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80' }} // Placeholder or dynamic image
+                                source={{ uri: 'https://images.unsplash.com/photo-1543007630-9710e4a00a20?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80' }} // Placeholder
                                 className="w-full h-40"
                             />
                             <View className="p-4">
@@ -1062,8 +1247,8 @@ const App = () => {
                                 </View>
                             </View>
                         </TouchableOpacity>
-                    ))
-                )}
+                    ));
+                })()}
                 <View className="h-24" />
             </ScrollView>
 
@@ -1091,89 +1276,144 @@ const App = () => {
                             </TouchableOpacity>
                         </View>
 
-                        <ScrollView className="space-y-4">
-                            <View>
-                                <Text className="text-sm font-bold text-gray-500 mb-2">TÍTULO</Text>
-                                <TextInput
-                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700"
-                                    placeholder="¿Qué vamos a hacer?"
-                                    placeholderTextColor="#9CA3AF"
-                                    value={newPlanTitle}
-                                    onChangeText={setNewPlanTitle}
-                                />
-                            </View>
-
-                            <View>
-                                <Text className="text-sm font-bold text-gray-500 mb-2">DESCRIPCIÓN</Text>
-                                <TextInput
-                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white h-32 border border-gray-100 dark:border-zinc-700"
-                                    placeholder="Cuéntanos más detalles..."
-                                    placeholderTextColor="#9CA3AF"
-                                    multiline
-                                    textAlignVertical="top"
-                                    value={newPlanDesc}
-                                    onChangeText={setNewPlanDesc}
-                                />
-                            </View>
-
-                            <View>
-                                <Text className="text-sm font-bold text-gray-500 mb-2">FECHA Y HORA</Text>
-                                <TouchableOpacity
-                                    onPress={() => setShowDatePicker(true)}
-                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl flex-row items-center border border-gray-100 dark:border-zinc-700"
-                                >
-                                    <Icons.Clock />
-                                    <Text className="ml-2 text-gray-800 dark:text-white">
-                                        {newPlanDate.toLocaleString()}
-                                    </Text>
-                                </TouchableOpacity>
-                                {showDatePicker && (
-                                    <DateTimePicker
-                                        value={newPlanDate}
-                                        mode="datetime"
-                                        display="default"
-                                        onChange={(event, selectedDate) => {
-                                            setShowDatePicker(false);
-                                            if (selectedDate) setNewPlanDate(selectedDate);
-                                        }}
+                        <ScrollView showsVerticalScrollIndicator={false}>
+                            <View className="space-y-6">
+                                {/* Title */}
+                                <View>
+                                    <Text className="text-sm font-bold text-gray-500 mb-2 uppercase">Título</Text>
+                                    <TextInput
+                                        className="bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700 font-bold text-lg"
+                                        placeholder="¿Qué vamos a hacer?"
+                                        placeholderTextColor="#9CA3AF"
+                                        value={newPlanTitle}
+                                        onChangeText={setNewPlanTitle}
                                     />
-                                )}
-                            </View>
-
-                            <View>
-                                <Text className="text-sm font-bold text-gray-500 mb-2">CATEGORÍA</Text>
-                                <View className="flex-row flex-wrap gap-2">
-                                    {HOBBIES.map((hobby) => (
-                                        <TouchableOpacity
-                                            key={hobby}
-                                            onPress={() => setNewPlanCategory(hobby)}
-                                            className={`px-3 py-2 rounded-full border ${newPlanCategory === hobby ? 'bg-indigo-600 border-indigo-600' : 'bg-white border-gray-200 dark:bg-zinc-800 dark:border-zinc-700'}`}
-                                        >
-                                            <Text className={`text-xs ${newPlanCategory === hobby ? 'text-white' : 'text-gray-600 dark:text-gray-300'}`}>{hobby}</Text>
-                                        </TouchableOpacity>
-                                    ))}
                                 </View>
-                            </View>
 
-                            <View>
-                                <Text className="text-sm font-bold text-gray-500 mb-2">MÁXIMO DE PERSONAS (Opcional)</Text>
-                                <TextInput
-                                    className="w-full bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700"
-                                    placeholder="Ej: 5"
-                                    placeholderTextColor="#9CA3AF"
-                                    keyboardType="numeric"
-                                    value={newPlanMaxParticipants}
-                                    onChangeText={setNewPlanMaxParticipants}
-                                />
-                            </View>
+                                {/* Description */}
+                                <View>
+                                    <Text className="text-sm font-bold text-gray-500 mb-2 uppercase">Descripción</Text>
+                                    <TextInput
+                                        className="bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700 min-h-[100]"
+                                        placeholder="Detalles del plan, requisitos, etc."
+                                        placeholderTextColor="#9CA3AF"
+                                        multiline
+                                        textAlignVertical="top"
+                                        value={newPlanDesc}
+                                        onChangeText={setNewPlanDesc}
+                                    />
+                                </View>
 
-                            <TouchableOpacity
-                                onPress={handleCreatePlan}
-                                className="w-full bg-indigo-600 py-4 rounded-xl mt-6 shadow-lg shadow-indigo-200"
-                            >
-                                <Text className="text-white text-center font-bold text-lg">Publicar Plan</Text>
-                            </TouchableOpacity>
+                                {/* Location */}
+                                <View>
+                                    <Text className="text-sm font-bold text-gray-500 mb-2 uppercase">Ubicación</Text>
+                                    <TextInput
+                                        className="bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700"
+                                        placeholder="¿Dónde es la cita?"
+                                        placeholderTextColor="#9CA3AF"
+                                        value={newPlanLocation}
+                                        onChangeText={setNewPlanLocation}
+                                    />
+                                </View>
+
+                                {/* Date & Time Split */}
+                                <View>
+                                    <Text className="text-sm font-bold text-gray-500 mb-2 uppercase">Fecha y Hora</Text>
+                                    <View className="flex-row gap-4">
+                                        <TouchableOpacity
+                                            onPress={() => {
+                                                setMode('date');
+                                                setShowPicker(true);
+                                            }}
+                                            className="flex-1 bg-indigo-50 dark:bg-indigo-900/20 p-4 rounded-xl border border-indigo-100 dark:border-indigo-800 flex-row items-center justify-center"
+                                        >
+                                            <View className="mr-2"><Icons.Clock /></View>
+                                            <Text className="text-indigo-600 dark:text-indigo-400 font-bold">
+                                                {newPlanDate.toLocaleDateString()}
+                                            </Text>
+                                        </TouchableOpacity>
+
+                                        <TouchableOpacity
+                                            onPress={() => {
+                                                setMode('time');
+                                                setShowPicker(true);
+                                            }}
+                                            className="flex-1 bg-indigo-50 dark:bg-indigo-900/20 p-4 rounded-xl border border-indigo-100 dark:border-indigo-800 flex-row items-center justify-center"
+                                        >
+                                            <View className="mr-2"><Icons.Clock /></View>
+                                            <Text className="text-indigo-600 dark:text-indigo-400 font-bold">
+                                                {newPlanDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+
+                                {/* Category Grid */}
+                                <View>
+                                    <Text className="text-sm font-bold text-gray-500 mb-3 uppercase">Categoría</Text>
+                                    <View className="flex-row flex-wrap gap-2">
+                                        {HOBBIES.filter(h => h !== 'Otro').map((cat) => (
+                                            <TouchableOpacity
+                                                key={cat}
+                                                onPress={() => setNewPlanCategory(cat)}
+                                                className={`w-[31%] aspect-[1.3] justify-center items-center rounded-xl border-2 ${newPlanCategory === cat
+                                                    ? 'bg-indigo-600 border-indigo-600 shadow-md transform scale-105'
+                                                    : 'bg-white dark:bg-zinc-800 border-gray-100 dark:border-zinc-700'
+                                                    }`}
+                                            >
+                                                <Text className={`font-bold text-center text-xs ${newPlanCategory === cat ? 'text-white' : 'text-gray-600 dark:text-gray-300'
+                                                    }`}>
+                                                    {cat}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                        <TouchableOpacity
+                                            onPress={() => setNewPlanCategory('Otro')}
+                                            className={`w-[31%] aspect-[1.3] justify-center items-center rounded-xl border-2 ${newPlanCategory === 'Otro'
+                                                ? 'bg-indigo-600 border-indigo-600 shadow-md transform scale-105'
+                                                : 'bg-white dark:bg-zinc-800 border-gray-100 dark:border-zinc-700'
+                                                }`}
+                                        >
+                                            <Text className={`font-bold text-center text-xs ${newPlanCategory === 'Otro' ? 'text-white' : 'text-gray-600 dark:text-gray-300'
+                                                }`}>
+                                                Otro
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                </View>
+
+                                {/* Max Participants */}
+                                <View>
+                                    <Text className="text-sm font-bold text-gray-500 mb-2 uppercase">Máx. Personas</Text>
+                                    <TextInput
+                                        className="bg-gray-50 dark:bg-zinc-800 p-4 rounded-xl text-gray-800 dark:text-white border border-gray-100 dark:border-zinc-700"
+                                        placeholder="Sin límite"
+                                        placeholderTextColor="#9CA3AF"
+                                        keyboardType="numeric"
+                                        value={newPlanMaxParticipants}
+                                        onChangeText={setNewPlanMaxParticipants}
+                                    />
+                                    <Text className="text-xs text-gray-400 mt-1 ml-1">Dejar vacío para ilimitado</Text>
+                                </View>
+
+                                <TouchableOpacity
+                                    onPress={handleCreatePlan}
+                                    className="bg-indigo-600 py-4 rounded-2xl shadow-lg shadow-indigo-300 mt-4 mb-8"
+                                >
+                                    <Text className="text-white text-center font-bold text-lg">Publicar Plan 🚀</Text>
+                                </TouchableOpacity>
+                            </View>
                         </ScrollView>
+
+                        {showPicker && (
+                            <DateTimePicker
+                                value={newPlanDate}
+                                mode={mode}
+                                is24Hour={true}
+                                display="default"
+                                onChange={onDateChange}
+                            />
+                        )}
                     </View>
                 </View>
             </Modal>
@@ -1298,10 +1538,10 @@ const App = () => {
                         </Animated.View>
                     </TouchableWithoutFeedback>
                 </TouchableOpacity>
-            </Modal>
+            </Modal >
 
             {/* Public Profile Modal */}
-            <Modal
+            < Modal
                 animationType="slide"
                 transparent={true}
                 visible={!!selectedUserProfile}
@@ -1372,14 +1612,18 @@ const App = () => {
                         </Animated.View>
                     </TouchableWithoutFeedback>
                 </TouchableOpacity>
-            </Modal>
-        </View>
+            </Modal >
+        </View >
 
 
     );
 
     const renderChat = () => (
-        <View className="flex-1 bg-white dark:bg-black">
+        <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            className="flex-1 bg-white dark:bg-black"
+            keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}
+        >
             {/* Chat Header */}
             <View className="p-4 border-b border-gray-100 dark:border-zinc-800 flex-row items-center bg-white dark:bg-zinc-900 z-10 shadow-sm">
                 <TouchableOpacity onPress={() => setSelectedChatPlan(null)} className="mr-3 p-1">
@@ -1432,7 +1676,7 @@ const App = () => {
                     <Text className="text-white font-bold text-xl">↑</Text>
                 </TouchableOpacity>
             </View>
-        </View>
+        </KeyboardAvoidingView>
     );
 
     const renderMyPlans = () => {
@@ -1726,28 +1970,36 @@ const App = () => {
             </View>
 
             {/* Bottom Navigation Bar */}
-            <View className="bg-white dark:bg-black border-t border-gray-200 dark:border-zinc-800 flex-row justify-around items-center pb-6 pt-3 h-[10%]">
-                <TouchableOpacity onPress={() => setCurrentTab('discover')} className="items-center">
-                    <Icons.Discover active={currentTab === 'discover'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'discover' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Descubre</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setCurrentTab('messages')} className="items-center">
-                    <Icons.Messages active={currentTab === 'messages'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'messages' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Mensajes</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setCurrentTab('myplans')} className="items-center">
-                    <Icons.MyPlans active={currentTab === 'myplans'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'myplans' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Mis Planes</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setCurrentTab('profile')} className="items-center">
-                    <Icons.Profile active={currentTab === 'profile'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'profile' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Perfil</Text>
-                </TouchableOpacity>
-                <TouchableOpacity onPress={() => setCurrentTab('settings')} className="items-center">
-                    <Icons.Settings active={currentTab === 'settings'} />
-                    <Text className={`text-xs mt-1 ${currentTab === 'settings' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Ajustes</Text>
-                </TouchableOpacity>
-            </View>
+            {!isKeyboardVisible && (
+                <View className="bg-white dark:bg-black border-t border-gray-200 dark:border-zinc-800 flex-row justify-between items-center pb-6 pt-2 h-[10%] px-4">
+
+                    <TouchableOpacity onPress={() => setCurrentTab('discover')} className="items-center">
+                        <Icons.Discover active={currentTab === 'discover'} />
+                        <Text className={`text-[10px] mt-1 ${currentTab === 'discover' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Descubre</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={() => setCurrentTab('messages')} className="items-center">
+                        <Icons.Messages active={currentTab === 'messages'} />
+                        <Text className={`text-[10px] mt-1 ${currentTab === 'messages' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Mensajes</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={() => setCurrentTab('myplans')} className="items-center">
+                        <Icons.MyPlans active={currentTab === 'myplans'} />
+                        <Text className={`text-[10px] mt-1 ${currentTab === 'myplans' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Mis Planes</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={() => setCurrentTab('profile')} className="items-center">
+                        <Icons.Profile active={currentTab === 'profile'} />
+                        <Text className={`text-[10px] mt-1 ${currentTab === 'profile' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Perfil</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity onPress={() => setCurrentTab('settings')} className="items-center">
+                        <Icons.Settings active={currentTab === 'settings'} />
+                        <Text className={`text-[10px] mt-1 ${currentTab === 'settings' ? 'text-indigo-600 font-bold' : 'text-gray-400 dark:text-gray-500'}`}>Ajustes</Text>
+                    </TouchableOpacity>
+
+                </View>
+            )}
         </StyledSafeAreaView>
     );
 };
