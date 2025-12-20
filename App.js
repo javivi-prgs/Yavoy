@@ -103,7 +103,24 @@ const Icons = {
     )
 };
 
-const HOBBIES = ["Deporte", "Música", "Viajar", "Cine", "Lectura", "Cocina", "Videojuegos", "Fotografía", "Arte", "Fiesta", "Cultura", "Cita", "Gastronomía", "Otro"];
+const HOBBIES = ["Deporte", "Música", "Viajar", "Cine", "Lectura", "Cocina", "Videojuegos", "Fotografía", "Arte", "Fiesta", "Cultura", "Cita", "Otro"];
+
+const CategoryImages = {
+    'Deporte': require('./assets/categories/sports.png'),
+    'Música': require('./assets/categories/music.png'),
+    'Viajar': require('./assets/categories/travel.png'),
+    'Fiesta': require('./assets/categories/party.png'),
+    'Cultura': require('./assets/categories/culture.png'),
+    'Gastronomía': require('./assets/categories/food.png'),
+    'Cocina': require('./assets/categories/food.png'),
+    'Cine': require('./assets/categories/cinema.png'),
+    'Lectura': require('./assets/categories/reading.png'),
+    'Videojuegos': require('./assets/categories/gaming.png'),
+    'Fotografía': require('./assets/categories/photography.png'),
+    'Arte': require('./assets/categories/art.png'),
+    'Cita': require('./assets/categories/date.png'),
+    'Default': require('./assets/categories/default.png')
+};
 
 const App = () => {
     const [user, setUser] = useState(null);
@@ -1199,7 +1216,7 @@ const App = () => {
                             className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden"
                         >
                             <Image
-                                source={{ uri: 'https://images.unsplash.com/photo-1543007630-9710e4a00a20?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80' }} // Placeholder
+                                source={CategoryImages[plan.category] || CategoryImages.Default}
                                 className="w-full h-40"
                             />
                             <View className="p-4">
