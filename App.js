@@ -1,13 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, TextInput, Image, Modal, Alert, ActivityIndicator, StatusBar, Animated, PanResponder, TouchableWithoutFeedback, Keyboard, Platform, Dimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, TextInput, Image, Modal, Alert, ActivityIndicator, StatusBar, Animated, PanResponder, TouchableWithoutFeedback, Keyboard, Platform, Dimensions, Switch, Appearance } from 'react-native';
 import { SafeAreaView as RNSafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
-import { styled, useColorScheme } from 'nativewind';
+import { styled, useColorScheme, NativeWindStyleSheet } from 'nativewind';
 const StyledSafeAreaView = styled(RNSafeAreaView);
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// ⚠️ CAMBIA ESTA IP POR LA DIRECCIÓN IPv4 DE TU ORDENADOR (ej. 192.168.1.XX) PARA QUE EXPO PUEDA CONECTARSE
-const API_URL = 'http://192.168.1.21:5000/api';
+// ⚠️ CAMBIA ESTA IP POR LA DIRECCIÓN IPv4 DE TU ORDENADOR (ej. 192.168.1.XX) // UPDATE: YA ONLINE EN RENDER
+const API_URL = 'https://yavoy-gype.onrender.com/api';
 
 
 import * as ImagePicker from 'expo-image-picker';
@@ -1888,7 +1888,7 @@ const App = () => {
                                 <View className="items-center py-10">
                                     <Icons.MyPlans />
                                     <Text className="text-gray-500 dark:text-gray-400 mt-4 text-center">No has creado ningún plan.</Text>
-                                    <TouchableOpacity onPress={() => setCreateModalVisible(true)} className="mt-4">
+                                    <TouchableOpacity onPress={() => { setCurrentTab('discover'); setCreateModalVisible(true); }} className="mt-4">
                                         <Text className="text-indigo-600 font-bold">¡Crea uno ahora!</Text>
                                     </TouchableOpacity>
                                 </View>
@@ -2026,10 +2026,11 @@ const App = () => {
 
     const { colorScheme, setColorScheme } = useColorScheme();
 
-    // Force Light Mode
-    useEffect(() => {
-        setColorScheme('light');
-    }, []);
+    const toggleColorScheme = () => {
+        const next = colorScheme === 'light' ? 'dark' : 'light';
+        setColorScheme(next);
+        NativeWindStyleSheet.setColorScheme(next);
+    };
 
     const renderSettings = () => (
         <ScrollView className="flex-1 bg-white dark:bg-black">
@@ -2067,7 +2068,17 @@ const App = () => {
                     <Text className="text-sm font-bold text-gray-400 dark:text-gray-500 uppercase mb-4">Preferencias</Text>
 
                     <View className="flex-row justify-between items-center mb-4 border-b border-gray-50 dark:border-slate-700 pb-4">
-                        {/* Hidden Dark Mode Toggle */}
+                        <View className="flex-row items-center">
+                            <Text className="text-2xl mr-3">🌙</Text>
+                            <Text className="text-base font-bold text-gray-800 dark:text-white">Modo Oscuro</Text>
+                        </View>
+                        <Switch
+                            trackColor={{ false: "#E5E7EB", true: "#4F46E5" }}
+                            thumbColor={colorScheme === 'dark' ? "#ffffff" : "#f4f3f4"}
+                            ios_backgroundColor="#E5E7EB"
+                            onValueChange={toggleColorScheme}
+                            value={colorScheme === 'dark'}
+                        />
                     </View>
 
                     <TouchableOpacity

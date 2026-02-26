@@ -15,14 +15,21 @@
             "**/*"
         ],
         "ios": {
-            "supportsTablet": true
+            "supportsTablet": true,
+            "bundleIdentifier": "com.javavivi.yavoy"
         },
         "android": {
             "adaptiveIcon": {
                 "foregroundImage": "./assets/adaptive-icon.png",
                 "backgroundColor": "#ffffff"
             },
-            "softwareKeyboardLayoutMode": "resize"
+            "softwareKeyboardLayoutMode": "resize",
+            "package": "com.javavivi.yavoy"
+        },
+        "extra": {
+            "eas": {
+                "projectId": ""
+            }
         },
         "web": {
             "favicon": "./assets/favicon.png"
