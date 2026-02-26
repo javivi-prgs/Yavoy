@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { View, Text, TextInput, TouchableOpacity, TouchableWithoutFeedback, ScrollView, StatusBar, ActivityIndicator, Alert, Image, Modal, Platform, Animated, Dimensions, PanResponder, KeyboardAvoidingView, Keyboard } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, Text, TouchableOpacity, ScrollView, TextInput, Image, Modal, Alert, ActivityIndicator, StatusBar, Animated, PanResponder, TouchableWithoutFeedback, Keyboard, Platform, Dimensions } from 'react-native';
+import { SafeAreaView as RNSafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { styled, useColorScheme } from 'nativewind';
-const StyledSafeAreaView = styled(SafeAreaView);
+const StyledSafeAreaView = styled(RNSafeAreaView);
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // ⚠️ CAMBIA ESTA IP POR LA DIRECCIÓN IPv4 DE TU ORDENADOR (ej. 192.168.1.XX) PARA QUE EXPO PUEDA CONECTARSE
@@ -104,16 +104,133 @@ const Icons = {
     )
 };
 
-const HOBBIES = ["Deporte", "Música", "Viajar", "Cine", "Lectura", "Cocina", "Videojuegos", "Fotografía", "Arte", "Fiesta", "Cultura", "Cita", "Gastronomía", "Otro"];
+const HOBBIES = ["Deporte", "Música", "Viajar", "Cine", "Lectura", "Cocina", "Videojuegos", "Fotografía", "Arte", "Fiesta", "Cultura", "Cita", "Otro"];
+
+const CategoryImages = {
+    'Deporte': require('./assets/categories/sports.png'),
+    'Música': require('./assets/categories/music.png'),
+    'Viajar': require('./assets/categories/travel.png'),
+    'Fiesta': require('./assets/categories/party.png'),
+    'Cultura': require('./assets/categories/culture.png'),
+    'Gastronomía': require('./assets/categories/food.png'),
+    'Cocina': require('./assets/categories/food.png'),
+    'Cine': require('./assets/categories/cinema.png'),
+    'Lectura': require('./assets/categories/reading.png'),
+    'Videojuegos': require('./assets/categories/gaming.png'),
+    'Fotografía': require('./assets/categories/photography.png'),
+    'Arte': require('./assets/categories/art.png'),
+    'Cita': require('./assets/categories/date.png'),
+    'Default': require('./assets/categories/default.png')
+};
+
+const TABS = ['discover', 'messages', 'myplans', 'profile', 'settings'];
 
 const App = () => {
     const [user, setUser] = useState(null);
     const [authMode, setAuthMode] = useState('login');
     const [currentTab, setCurrentTab] = useState('discover');
+    const currentTabRef = useRef(currentTab);
+
+    // Removed redundant useEffect for currentTabRef, handled in swipe reset useEffect now
+    // but keeping ref update if needed elsewhere before swipe completes? 
+    // Actually, let's keep it clean. The new useEffect handles both.
+    // However, to avoid "concurrent" issues if used elsewhere, let's just leave the ref update logic near the usage or keep it simple.
+    // The previous useEffect:
+    /*
+    useEffect(() => {
+        currentTabRef.current = currentTab;
+    }, [currentTab]);
+    */
+    // I will merge this into the new useEffect I added above. So I can remove this one to avoid double setting.
+
+
     const [adventures, setAdventures] = useState([]);
     const [loading, setLoading] = useState(false);
+    const [initializing, setInitializing] = useState(true);
     const [error, setError] = useState(null);
     const [isKeyboardVisible, setKeyboardVisible] = useState(false);
+
+    const [containerWidth, setContainerWidth] = useState(Dimensions.get('window').width);
+    const containerWidthRef = useRef(containerWidth);
+
+    useEffect(() => {
+        containerWidthRef.current = containerWidth;
+    }, [containerWidth]);
+
+    const panX = useRef(new Animated.Value(0)).current;
+
+    // Helper to get previous and next tabs
+    const getTabNeighbors = (tab) => {
+        const currentIndex = TABS.indexOf(tab);
+        const prevIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+        const nextIndex = (currentIndex + 1) % TABS.length;
+        return {
+            prev: TABS[prevIndex],
+            next: TABS[nextIndex]
+        };
+    };
+
+    const swipePanResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => false,
+            onMoveShouldSetPanResponder: (evt, gestureState) => {
+                // Only capture horizontal swipes
+                return Math.abs(gestureState.dx) > 20 && Math.abs(gestureState.dy) < 50;
+            },
+            onPanResponderMove: Animated.event([null, { dx: panX }], { useNativeDriver: false }),
+            onPanResponderRelease: (_, gestureState) => {
+                const { dx } = gestureState;
+                const width = containerWidthRef.current;
+                const threshold = width * 0.3; // Drag 30% to switch
+                const current = currentTabRef.current; // Use ref to get fresh state
+
+                if (dx > threshold) {
+                    // Swipe Right -> Go to Prev Tab
+                    Animated.timing(panX, {
+                        toValue: width,
+                        duration: 250,
+                        useNativeDriver: false
+                    }).start(() => {
+                        const { prev } = getTabNeighbors(current);
+                        setCurrentTab(prev);
+                        // Reset is handled in useEffect
+                    });
+                } else if (dx < -threshold) {
+                    // Swipe Left -> Go to Next Tab
+                    Animated.timing(panX, {
+                        toValue: -width,
+                        duration: 250,
+                        useNativeDriver: false
+                    }).start(() => {
+                        const { next } = getTabNeighbors(current);
+                        setCurrentTab(next);
+                        // Reset is handled in useEffect
+                    });
+                } else {
+                    // Cancel Swipe -> Return to center
+                    Animated.spring(panX, {
+                        toValue: 0,
+                        useNativeDriver: false
+                    }).start();
+                }
+            }
+        })
+    ).current;
+
+    // Reset panX when currentTab changes
+    useEffect(() => {
+        panX.setValue(0);
+        currentTabRef.current = currentTab;
+    }, [currentTab]);
+
+    // Auth Mode Validation
+    useEffect(() => {
+        if (authMode === 'register') {
+            if (!username.trim() || !age.trim() || !sex) {
+                // simple validation
+            }
+        }
+    }, [username, age, sex, authMode]);
 
     useEffect(() => {
         const keyboardDidShowListener = Keyboard.addListener(
@@ -198,6 +315,7 @@ const App = () => {
     const [isHobbyPickerOpen, setIsHobbyPickerOpen] = useState(false);
     const [savedHobbies, setSavedHobbies] = useState([]);
     const [currentProfilePage, setCurrentProfilePage] = useState(0);
+    const [isPreviewVisible, setPreviewVisible] = useState(false);
 
     const [newAdventure, setNewAdventure] = useState({ title: '', details: '', location: '', when: '', category: 'Ocio', maxParticipants: '' });
     const [isCategoryPickerOpen, setIsCategoryPickerOpen] = useState(false);
@@ -587,7 +705,9 @@ const App = () => {
                 setLoading(false);
             }
         };
-        loadUser();
+        loadUser().finally(() => {
+            setInitializing(false);
+        });
     }, []);
 
     // Fetch Plans from Backend
@@ -836,163 +956,165 @@ const App = () => {
     };
 
     const renderProfile = () => (
-
         <View className="flex-1 bg-white dark:bg-black">
-            {/* Indicators */}
-            <View className="flex-row justify-center items-center py-4 space-x-2 bg-white dark:bg-zinc-900 border-b border-gray-100 dark:border-zinc-800 z-10">
-                <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 0 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300 dark:bg-slate-600'}`} />
-                <View className={`h-2 rounded-full transition-all duration-300 ${currentProfilePage === 1 ? 'w-6 bg-indigo-500' : 'w-2 bg-gray-300 dark:bg-slate-600'}`} />
-            </View>
-
-            <ScrollView
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                onScroll={handleScroll}
-                scrollEventThrottle={16}
-                className="flex-1"
-            >
-                {/* Page 1: Edit Profile */}
-                <View className="w-screen">
-                    <ScrollView className="flex-1">
-                        <View className="p-6">
-                            {/* Profile Image */}
-                            <View className="items-center mb-8">
-                                <TouchableOpacity onPress={pickImage} className="relative">
-                                    <View className="w-32 h-32 rounded-full bg-gray-200 overflow-hidden border-4 border-white shadow-sm items-center justify-center">
-                                        {profileImage ? (
-                                            <Image source={{ uri: profileImage }} className="w-full h-full" />
-                                        ) : (
-                                            <Svg className="w-full h-full text-gray-400" fill="currentColor" viewBox="0 0 24 24">
-                                                <Path d="M24 20.993V24H0v-2.996A14.977 14.977 0 0112.004 15c4.904 0 9.26 2.354 11.996 5.993zM16.002 8.999a4 4 0 11-8 0 4 4 0 018 0z" />
-                                            </Svg>
-                                        )}
-                                    </View>
-                                    <View className="absolute bottom-0 right-0 bg-indigo-500 p-2 rounded-full border-2 border-white">
-                                        <Icons.Camera />
-                                    </View>
-                                </TouchableOpacity>
-                                {profileImage && (
-                                    <TouchableOpacity
-                                        onPress={() => setProfileImage(null)}
-                                        className="absolute bottom-0 left-0 bg-rose-500 p-2 rounded-full border-2 border-white"
-                                    >
-                                        <Icons.Trash />
-                                    </TouchableOpacity>
+            <ScrollView className="flex-1">
+                <View className="p-6">
+                    {/* Profile Image */}
+                    <View className="items-center mb-8">
+                        <TouchableOpacity onPress={pickImage} className="relative">
+                            <View className="w-32 h-32 rounded-full bg-gray-200 overflow-hidden border-4 border-white shadow-sm items-center justify-center">
+                                {profileImage ? (
+                                    <Image source={{ uri: profileImage }} className="w-full h-full" />
+                                ) : (
+                                    <Svg className="w-full h-full text-gray-400" fill="currentColor" viewBox="0 0 24 24">
+                                        <Path d="M24 20.993V24H0v-2.996A14.977 14.977 0 0112.004 15c4.904 0 9.26 2.354 11.996 5.993zM16.002 8.999a4 4 0 11-8 0 4 4 0 018 0z" />
+                                    </Svg>
                                 )}
                             </View>
+                            <View className="absolute bottom-0 right-0 bg-indigo-500 p-2 rounded-full border-2 border-white">
+                                <Icons.Camera />
+                            </View>
+                        </TouchableOpacity>
+                        {profileImage && (
+                            <TouchableOpacity
+                                onPress={() => setProfileImage(null)}
+                                className="absolute bottom-0 left-0 bg-rose-500 p-2 rounded-full border-2 border-white"
+                            >
+                                <Icons.Trash />
+                            </TouchableOpacity>
+                        )}
+                    </View>
 
-                            <View className="space-y-5">
-                                {/* Username */}
-                                <View>
-                                    <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Nombre de usuario</Text>
-                                    <TextInput
-                                        value={username}
-                                        onChangeText={setUsername}
-                                        className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
-                                    />
-                                </View>
+                    <View className="space-y-5">
+                        {/* Username */}
+                        <View>
+                            <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Nombre de usuario</Text>
+                            <TextInput
+                                value={username}
+                                onChangeText={setUsername}
+                                className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
+                            />
+                        </View>
 
-                                {/* Name & Last Name */}
-                                <View className="flex-row gap-3">
-                                    <View className="flex-1">
-                                        <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Nombre</Text>
-                                        <TextInput
-                                            value={firstName}
-                                            onChangeText={setFirstName}
-                                            placeholder="Tu nombre"
-                                            placeholderTextColor="#9CA3AF"
-                                            className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
-                                        />
-                                    </View>
-                                    <View className="flex-1">
-                                        <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Apellidos</Text>
-                                        <TextInput
-                                            value={lastName}
-                                            onChangeText={setLastName}
-                                            placeholder="Tus apellidos"
-                                            placeholderTextColor="#9CA3AF"
-                                            className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
-                                        />
-                                    </View>
-                                </View>
-
-                                {/* Description */}
-                                <View>
-                                    <View className="flex-row justify-between mb-1">
-                                        <Text className="text-xs font-bold text-gray-500 uppercase">Descripción</Text>
-                                        <Text className={`text-xs font-bold ${description.length > 500 ? 'text-rose-500' : 'text-gray-400'}`}>
-                                            {description.length}/500
-                                        </Text>
-                                    </View>
-                                    <TextInput
-                                        multiline
-                                        numberOfLines={4}
-                                        value={description}
-                                        onChangeText={text => text.length <= 500 && setDescription(text)}
-                                        placeholder="Cuéntanos algo sobre ti..."
-                                        className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-gray-800"
-                                        style={{ textAlignVertical: 'top' }}
-                                    />
-                                </View>
-
-                                {/* Hobbies */}
-                                <View className="z-50">
-                                    <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Hobby Principal</Text>
-                                    <TouchableOpacity
-                                        onPress={() => setIsHobbyPickerOpen(!isHobbyPickerOpen)}
-                                        className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 flex-row justify-between items-center"
-                                    >
-                                        <Text className={hobby ? "text-gray-800 dark:text-white" : "text-gray-400"}>{hobby || "Selecciona un hobby"}</Text>
-                                        <Icons.ChevronDown />
-                                    </TouchableOpacity>
-
-                                    {isHobbyPickerOpen && (
-                                        <View className="mt-1 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl shadow-lg z-50 max-h-48">
-                                            <ScrollView nestedScrollEnabled>
-                                                {HOBBIES.map((h) => (
-                                                    <TouchableOpacity
-                                                        key={h}
-                                                        onPress={() => {
-                                                            setHobby(h);
-                                                            setIsHobbyPickerOpen(false);
-                                                        }}
-                                                        className="px-4 py-3 border-b border-gray-100 last:border-0 active:bg-gray-50"
-                                                    >
-                                                        <Text className="text-gray-700">{h}</Text>
-                                                    </TouchableOpacity>
-                                                ))}
-                                            </ScrollView>
-                                        </View>
-                                    )}
-
-                                    {hobby === 'Otro' && (
-                                        <TextInput
-                                            value={customHobby}
-                                            onChangeText={setCustomHobby}
-                                            placeholder="¿Cuál es tu hobby?"
-                                            className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 mt-2 text-gray-800"
-                                        />
-                                    )}
-                                </View>
-
-                                {/* Save Button */}
-                                <TouchableOpacity
-                                    onPress={handleSaveProfile}
-                                    disabled={loading}
-                                    className="w-full bg-indigo-600 py-4 rounded-xl shadow-lg shadow-indigo-200 mt-4 mb-10"
-                                >
-                                    {loading ? <ActivityIndicator color="white" /> : (
-                                        <Text className="text-white text-center font-bold text-lg">Guardar Perfil</Text>
-                                    )}
-                                </TouchableOpacity>
+                        {/* Name & Last Name */}
+                        <View className="flex-row gap-3">
+                            <View className="flex-1">
+                                <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Nombre</Text>
+                                <TextInput
+                                    value={firstName}
+                                    onChangeText={setFirstName}
+                                    placeholder="Tu nombre"
+                                    placeholderTextColor="#9CA3AF"
+                                    className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
+                                />
+                            </View>
+                            <View className="flex-1">
+                                <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Apellidos</Text>
+                                <TextInput
+                                    value={lastName}
+                                    onChangeText={setLastName}
+                                    placeholder="Tus apellidos"
+                                    placeholderTextColor="#9CA3AF"
+                                    className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 text-gray-800 dark:text-white"
+                                />
                             </View>
                         </View>
-                    </ScrollView>
-                </View>
 
-                {/* Page 2: Profile Preview */}
-                <View className="w-screen bg-white dark:bg-black">
+                        {/* Description */}
+                        <View>
+                            <View className="flex-row justify-between mb-1">
+                                <Text className="text-xs font-bold text-gray-500 uppercase">Descripción</Text>
+                                <Text className={`text-xs font-bold ${description.length > 500 ? 'text-rose-500' : 'text-gray-400'}`}>
+                                    {description.length}/500
+                                </Text>
+                            </View>
+                            <TextInput
+                                multiline
+                                numberOfLines={4}
+                                value={description}
+                                onChangeText={text => text.length <= 500 && setDescription(text)}
+                                placeholder="Cuéntanos algo sobre ti..."
+                                className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 text-gray-800"
+                                style={{ textAlignVertical: 'top' }}
+                            />
+                        </View>
+
+                        {/* Hobbies */}
+                        <View className="z-50">
+                            <Text className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase mb-1">Hobby Principal</Text>
+                            <TouchableOpacity
+                                onPress={() => setIsHobbyPickerOpen(!isHobbyPickerOpen)}
+                                className="w-full bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl px-4 py-3 flex-row justify-between items-center"
+                            >
+                                <Text className={hobby ? "text-gray-800 dark:text-white" : "text-gray-400"}>{hobby || "Selecciona un hobby"}</Text>
+                                <Icons.ChevronDown />
+                            </TouchableOpacity>
+
+                            {isHobbyPickerOpen && (
+                                <View className="mt-1 bg-white dark:bg-slate-800 border border-gray-200 dark:border-slate-700 rounded-xl shadow-lg z-50 max-h-48">
+                                    <ScrollView nestedScrollEnabled>
+                                        {HOBBIES.map((h) => (
+                                            <TouchableOpacity
+                                                key={h}
+                                                onPress={() => {
+                                                    setHobby(h);
+                                                    setIsHobbyPickerOpen(false);
+                                                }}
+                                                className="px-4 py-3 border-b border-gray-100 last:border-0 active:bg-gray-50"
+                                            >
+                                                <Text className="text-gray-700">{h}</Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                    </ScrollView>
+                                </View>
+                            )}
+
+                            {hobby === 'Otro' && (
+                                <TextInput
+                                    value={customHobby}
+                                    onChangeText={setCustomHobby}
+                                    placeholder="¿Cuál es tu hobby?"
+                                    className="w-full bg-white border border-gray-200 rounded-xl px-4 py-3 mt-2 text-gray-800"
+                                />
+                            )}
+                        </View>
+
+                        {/* Action Buttons */}
+                        <View className="mt-4 mb-10 space-y-4">
+                            <TouchableOpacity
+                                onPress={() => setPreviewVisible(true)}
+                                className="w-full bg-indigo-50 dark:bg-slate-800 py-4 rounded-xl border border-indigo-100 dark:border-slate-700"
+                            >
+                                <Text className="text-indigo-600 dark:text-indigo-400 text-center font-bold text-lg">Visualizar mi perfil</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                onPress={handleSaveProfile}
+                                disabled={loading}
+                                className="w-full bg-indigo-600 py-4 rounded-xl shadow-lg shadow-indigo-200"
+                            >
+                                {loading ? <ActivityIndicator color="white" /> : (
+                                    <Text className="text-white text-center font-bold text-lg">Guardar Perfil</Text>
+                                )}
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </ScrollView>
+
+            {/* Profile Preview Modal */}
+            <Modal
+                animationType="slide"
+                visible={isPreviewVisible}
+                onRequestClose={() => setPreviewVisible(false)}
+            >
+                <StyledSafeAreaView className="flex-1 bg-white dark:bg-black">
+                    <View className="px-6 py-4 border-b border-gray-100 flex-row justify-between items-center">
+                        <Text className="text-xl font-bold text-gray-800">Vista Previa</Text>
+                        <TouchableOpacity onPress={() => setPreviewVisible(false)} className="bg-gray-100 p-2 rounded-full">
+                            <Text className="font-bold text-gray-600">✕</Text>
+                        </TouchableOpacity>
+                    </View>
                     <ScrollView className="flex-1">
                         <View className="p-6 flex-1 justify-center">
                             <View className="bg-white dark:bg-zinc-900 rounded-2xl shadow-lg border border-gray-200 dark:border-zinc-800 p-8">
@@ -1043,10 +1165,17 @@ const App = () => {
                                     </View>
                                 </View>
                             </View>
+
+                            <TouchableOpacity
+                                onPress={() => setPreviewVisible(false)}
+                                className="mt-10 bg-gray-200 dark:bg-slate-800 py-3 px-8 rounded-full self-center"
+                            >
+                                <Text className="text-gray-600 dark:text-gray-300 font-bold">Cerrar Vista Previa</Text>
+                            </TouchableOpacity>
                         </View>
                     </ScrollView>
-                </View>
-            </ScrollView>
+                </StyledSafeAreaView>
+            </Modal>
         </View>
     );
 
@@ -1230,7 +1359,7 @@ const App = () => {
                             className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 overflow-hidden"
                         >
                             <Image
-                                source={{ uri: 'https://images.unsplash.com/photo-1543007630-9710e4a00a20?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80' }} // Placeholder
+                                source={CategoryImages[plan.category] || CategoryImages.Default}
                                 className="w-full h-40"
                             />
                             <View className="p-4">
@@ -1977,9 +2106,20 @@ const App = () => {
 
     // --- PANTALLAS PRINCIPALES ---
 
+    if (initializing) {
+        return (
+            <StyledSafeAreaView className="flex-1 bg-white dark:bg-black justify-center items-center">
+                <Image
+                    source={require('./assets/logo.png')}
+                    style={{ width: 120, height: 120, borderRadius: 24 }}
+                />
+            </StyledSafeAreaView>
+        );
+    }
+
     if (authMode === 'login' || authMode === 'register') {
         return (
-            <SafeAreaView className="flex-1 bg-white dark:bg-black justify-center p-6">
+            <StyledSafeAreaView className="flex-1 bg-white dark:bg-black justify-center p-6">
                 <StatusBar barStyle="dark-content" />
                 <View className="items-center mb-10">
                     <Image
@@ -2061,9 +2201,22 @@ const App = () => {
                         </Text>
                     </TouchableOpacity>
                 </View>
-            </SafeAreaView>
+            </StyledSafeAreaView>
         );
     }
+
+    const { prev, next } = getTabNeighbors(currentTab);
+
+    const renderTabContent = (tab) => {
+        switch (tab) {
+            case 'discover': return renderDiscover();
+            case 'messages': return renderMessages();
+            case 'myplans': return renderMyPlans();
+            case 'profile': return renderProfile();
+            case 'settings': return renderSettings();
+            default: return null;
+        }
+    };
 
     return (
         <StyledSafeAreaView className="flex-1 bg-white pt-8">
@@ -2086,12 +2239,33 @@ const App = () => {
             </View>
 
             {/* Content Area */}
-            <View className="flex-1 bg-white dark:bg-black">
-                {currentTab === 'discover' && renderDiscover()}
-                {currentTab === 'messages' && renderMessages()}
-                {currentTab === 'myplans' && renderMyPlans()}
-                {currentTab === 'profile' && renderProfile()}
-                {currentTab === 'settings' && renderSettings()}
+            <View className="flex-1" onLayout={(e) => setContainerWidth(e.nativeEvent.layout.width)}>
+                <Animated.View
+                    className="flex-1 bg-white dark:bg-black"
+                    {...swipePanResponder.panHandlers}
+                    style={{
+                        flexDirection: 'row',
+                        width: containerWidth * 3,
+                        transform: [{
+                            translateX: Animated.add(panX, -containerWidth)
+                        }]
+                    }}
+                >
+                    {/* Previous Tab */}
+                    <View style={{ width: containerWidth, height: '100%' }}>
+                        {renderTabContent(prev)}
+                    </View>
+
+                    {/* Current Tab */}
+                    <View style={{ width: containerWidth, height: '100%' }}>
+                        {renderTabContent(currentTab)}
+                    </View>
+
+                    {/* Next Tab */}
+                    <View style={{ width: containerWidth, height: '100%' }}>
+                        {renderTabContent(next)}
+                    </View>
+                </Animated.View>
             </View>
 
             {/* Bottom Navigation Bar */}
