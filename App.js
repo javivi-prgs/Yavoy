@@ -4,9 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Svg, Path, Circle, Defs, Pattern, Rect } from 'react-native-svg';
 import { styled, useColorScheme } from 'nativewind';
 const StyledSafeAreaView = styled(SafeAreaView);
-import { auth, db } from './firebaseConfig';
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updateProfile, sendEmailVerification } from 'firebase/auth';
-import { collection, addDoc, onSnapshot, query, orderBy, serverTimestamp, doc, updateDoc, arrayUnion, arrayRemove, where, deleteDoc, setDoc, getDoc } from 'firebase/firestore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+// ⚠️ CAMBIA ESTA IP POR LA DIRECCIÓN IPv4 DE TU ORDENADOR (ej. 192.168.1.XX) PARA QUE EXPO PUEDA CONECTARSE
+const API_URL = 'http://192.168.1.21:5000/api';
 
 
 import * as ImagePicker from 'expo-image-picker';
@@ -207,35 +208,51 @@ const App = () => {
     const [chatInput, setChatInput] = useState('');
     const scrollViewRef = useRef();
 
+    // My Plans Tabs State
+    const [myPlansTab, setMyPlansTab] = useState('created');
+    const myPlansScrollRef = useRef();
+
     useEffect(() => {
         if (!selectedChatPlan) return;
 
-        const q = query(
-            collection(db, "plans", selectedChatPlan.id, "messages"),
-            orderBy("createdAt", "asc")
-        );
+        const fetchMessages = async () => {
+            try {
+                const token = await AsyncStorage.getItem('token');
+                const response = await fetch(`${API_URL}/plans/${selectedChatPlan.id}/messages`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (response.ok) {
+                    const data = await response.json();
+                    const mappedMessages = data.map(m => ({ ...m, id: m._id }));
+                    setChatMessages(mappedMessages);
+                }
+            } catch (err) {
+                console.error("Error fetching messages:", err);
+            }
+        };
 
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-            const msgs = snapshot.docs.map(doc => ({
-                id: doc.id,
-                ...doc.data()
-            }));
-            setChatMessages(msgs);
-        });
+        fetchMessages();
+        const intervalId = setInterval(fetchMessages, 3000); // Polling every 3 seconds
 
-        return unsubscribe;
+        return () => clearInterval(intervalId);
     }, [selectedChatPlan]);
 
     const handleSendMessage = async () => {
         if (!chatInput.trim() || !user || !selectedChatPlan) return;
 
         try {
-            await addDoc(collection(db, "plans", selectedChatPlan.id, "messages"), {
-                text: chatInput,
-                senderId: user.uid,
-                senderName: user.username,
-                createdAt: serverTimestamp()
+            const token = await AsyncStorage.getItem('token');
+            const response = await fetch(`${API_URL}/plans/${selectedChatPlan.id}/messages`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({ text: chatInput })
             });
+
+            if (!response.ok) throw new Error("Error enviando mensaje");
+
             setChatInput('');
         } catch (error) {
             console.error("Error sending message:", error);
@@ -425,26 +442,20 @@ const App = () => {
         }
 
         try {
-            // 1. Update Firestore
-            await updateDoc(doc(db, "users", user.uid), {
-                username: username,
-                firstName: firstName,
-                lastName: lastName,
-                bio: description,
-                hobbies: updatedHobbies,
-                photoURL: profileImage,
-                updatedAt: serverTimestamp()
+            const token = await AsyncStorage.getItem('token');
+            const response = await fetch(`${API_URL}/users/profile`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    username, firstName, lastName, bio: description, hobbies: updatedHobbies, photoURL: profileImage
+                })
             });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.message || 'Error guardando perfil');
 
-            // 2. Update Firebase Auth
-            if (auth.currentUser) {
-                await updateProfile(auth.currentUser, {
-                    displayName: username,
-                    photoURL: profileImage
-                });
-            }
-
-            // 3. Update Local State (Immediate Feedback)
             setUser(prev => ({
                 ...prev,
                 username: username,
@@ -468,16 +479,27 @@ const App = () => {
         setLoading(true);
         setError(null);
         try {
-            const userCredential = await signInWithEmailAndPassword(auth, email, password);
-            if (!userCredential.user.emailVerified) {
-                Alert.alert("Cuenta no verificada", "Por favor revisa tu correo y verifica tu cuenta antes de entrar.");
-                await signOut(auth);
-                setLoading(false);
-                return;
+            const response = await fetch(`${API_URL}/auth/login`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password })
+            });
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || 'Error en el login');
             }
-            // Auth state listener will handle redirection otherwise
+
+            await AsyncStorage.setItem('token', data.token);
+            setUser({
+                uid: data.user.id,
+                email: data.user.email,
+                username: data.user.username,
+                photoURL: data.user.photoURL
+            });
+            setAuthMode('app');
         } catch (e) {
-            setError("Error al iniciar sesión: " + e.message);
+            setError(e.message);
             setLoading(false);
         }
     };
@@ -490,109 +512,110 @@ const App = () => {
         setLoading(true);
         setError(null);
         try {
-            const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-            await updateProfile(userCredential.user, {
-                displayName: username
+            const response = await fetch(`${API_URL}/auth/register`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, password, username, age, sex })
             });
+            const data = await response.json();
 
-            await setDoc(doc(db, "users", userCredential.user.uid), {
-                username: username,
-                email: email,
-                age: age,
-                sex: sex,
-                createdAt: serverTimestamp(),
-                photoURL: null,
-                bio: "¡Hola! Soy nuevo en Yavoy.",
-                hobbies: []
+            if (!response.ok) {
+                throw new Error(data.message || 'Error en el registro');
+            }
+
+            await AsyncStorage.setItem('token', data.token);
+            setUser({
+                uid: data.user.id,
+                email: data.user.email,
+                username: data.user.username,
+                photoURL: data.user.photoURL
             });
-
-            await sendEmailVerification(userCredential.user);
-            await signOut(auth);
-
-            Alert.alert(
-                "¡Registro Exitoso!",
-                "Se ha enviado un correo de verificación. Por favor, confirma tu correo antes de iniciar sesión.",
-                [{ text: "OK", onPress: () => setAuthMode('login') }]
-            );
-
-            setLoading(false);
-
+            setAuthMode('app');
         } catch (e) {
-            setError("Error al registrarse: " + e.message);
+            setError(e.message);
             setLoading(false);
         }
     };
 
     const handleLogout = async () => {
         try {
-            await signOut(auth);
+            await AsyncStorage.removeItem('token');
+            setUser(null);
+            setAuthMode('login');
         } catch (e) {
             console.error("Error signing out: ", e);
         }
     };
 
-    // Firebase Session Persistence
+    // Session Persistence Local
     useEffect(() => {
-        const unsubscribe = onAuthStateChanged(auth, async (user) => {
-            if (user) {
-                let currentUsername = user.displayName;
-                let userData = {};
+        const loadUser = async () => {
+            try {
+                const token = await AsyncStorage.getItem('token');
+                if (token) {
+                    const response = await fetch(`${API_URL}/auth/me`, {
+                        headers: { 'Authorization': `Bearer ${token}` }
+                    });
+                    if (response.ok) {
+                        const userData = await response.json();
+                        setUser({
+                            uid: userData._id,
+                            email: userData.email,
+                            username: userData.username,
+                            photoURL: userData.photoURL
+                        });
 
-                // Include detailed user data fetch here to ensure we have it for the profile
-                try {
-                    const userDoc = await getDoc(doc(db, "users", user.uid));
-                    if (userDoc.exists()) {
-                        userData = userDoc.data();
-                        currentUsername = userData.username || currentUsername;
+                        setUsername(userData.username || '');
+                        setFirstName(userData.firstName || '');
+                        setLastName(userData.lastName || '');
+                        setDescription(userData.bio || '');
+                        setSavedHobbies(userData.hobbies || []);
+                        setProfileImage(userData.photoURL || null);
+
+                        setAuthMode('app');
+                    } else {
+                        await AsyncStorage.removeItem('token');
+                        setAuthMode('login');
                     }
-                } catch (e) {
-                    console.error("Error fetching detailed user data:", e);
+                } else {
+                    setAuthMode('login');
                 }
-
-                setUser({
-                    uid: user.uid,
-                    email: user.email,
-                    username: currentUsername || 'Usuario',
-                    photoURL: user.photoURL
-                });
-
-                // Populate Profile Form State
-                setUsername(currentUsername || '');
-                setFirstName(userData.firstName || '');
-                setLastName(userData.lastName || '');
-                setDescription(userData.bio || '');
-                setSavedHobbies(userData.hobbies || []);
-                setProfileImage(user.photoURL || null);
-
-                setAuthMode('app');
-            } else {
-                setUser(null);
+            } catch (error) {
+                console.error("Error cargando sesión:", error);
                 setAuthMode('login');
+            } finally {
+                setLoading(false);
             }
-            setLoading(false);
-        });
-        return unsubscribe;
+        };
+        loadUser();
     }, []);
 
-    // Fetch Plans from Firestore
-    useEffect(() => {
-        const q = query(collection(db, "plans"), orderBy("createdAt", "desc"));
-        const unsubscribe = onSnapshot(q, (querySnapshot) => {
-            const plansData = [];
-            querySnapshot.forEach((doc) => {
-                plansData.push({ id: doc.id, ...doc.data() });
+    // Fetch Plans from Backend
+    const fetchPlans = useCallback(async () => {
+        try {
+            const token = await AsyncStorage.getItem('token');
+            const response = await fetch(`${API_URL}/plans`, {
+                headers: { 'Authorization': `Bearer ${token}` }
             });
-            setPlans(plansData);
-        });
-        return unsubscribe;
+            if (response.ok) {
+                const data = await response.json();
+                const mappedPlans = data.map(p => ({ ...p, id: p._id }));
+                setPlans(mappedPlans);
+            }
+        } catch (err) {
+            console.error("Error fetching plans:", err);
+        }
     }, []);
+
+    useEffect(() => {
+        if (authMode === 'app') {
+            fetchPlans();
+            const intervalId = setInterval(fetchPlans, 10000); // Polling plans every 10s
+            return () => clearInterval(intervalId);
+        }
+    }, [authMode, fetchPlans]);
 
     const handleCreatePlan = async () => {
-        console.log("Attempting to create plan...");
-        console.log("User:", user);
-        console.log("Title:", newPlanTitle);
-        console.log("Desc:", newPlanDesc);
-
         if (!newPlanTitle || !newPlanDesc) {
             Alert.alert("Error", "Por favor completa el título y la descripción");
             return;
@@ -604,23 +627,25 @@ const App = () => {
         }
 
         try {
-            const planData = {
-                title: newPlanTitle,
-                description: newPlanDesc,
-                location: newPlanLocation,
-                date: newPlanDate.toISOString(),
-                category: newPlanCategory === 'Otro' ? (customCategory.trim() || 'Otro') : newPlanCategory,
-                maxParticipants: newPlanMaxParticipants ? parseInt(newPlanMaxParticipants) : null,
-                createdBy: user.uid,
-                creatorName: user.username || 'Anónimo',
-                createdAt: serverTimestamp(),
-                participants: [user.uid]
-            };
-            console.log("Plan Data:", planData);
+            const token = await AsyncStorage.getItem('token');
+            const response = await fetch(`${API_URL}/plans`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    title: newPlanTitle,
+                    description: newPlanDesc,
+                    location: newPlanLocation,
+                    date: newPlanDate.toISOString(),
+                    category: newPlanCategory === 'Otro' ? (customCategory.trim() || 'Otro') : newPlanCategory,
+                    maxParticipants: newPlanMaxParticipants ? parseInt(newPlanMaxParticipants) : null
+                })
+            });
 
-            await addDoc(collection(db, "plans"), planData);
+            if (!response.ok) throw new Error("Error crando plan");
 
-            console.log("Plan created successfully!");
             setCreateModalVisible(false);
             setNewPlanTitle('');
             setNewPlanDesc('');
@@ -628,6 +653,7 @@ const App = () => {
             setNewPlanMaxParticipants('');
             setNewPlanCategory(HOBBIES[0]);
             setCustomCategory('');
+            fetchPlans(); // Refresh lists
             Alert.alert("¡Éxito!", "Plan creado correctamente");
         } catch (e) {
             console.error("Error creating plan:", e);
@@ -642,9 +668,13 @@ const App = () => {
         if (!uid) return;
         setLoading(true);
         try {
-            const userDoc = await getDoc(doc(db, "users", uid));
-            if (userDoc.exists()) {
-                setSelectedUserProfile({ uid: uid, ...userDoc.data() });
+            const token = await AsyncStorage.getItem('token');
+            const response = await fetch(`${API_URL}/users/${uid}`, {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (response.ok) {
+                const data = await response.json();
+                setSelectedUserProfile({ uid: uid, ...data });
             } else {
                 Alert.alert("Error", "No se encontró el perfil del usuario.");
             }
@@ -658,28 +688,29 @@ const App = () => {
 
     const handleCancelPlan = async (plan) => {
         if (!user) return;
-        const planRef = doc(db, "plans", plan.id);
 
         try {
-            if (plan.participants.length <= 1) {
-                // Solo yo (o nadie) -> Borrar plan
-                await deleteDoc(planRef);
+            const token = await AsyncStorage.getItem('token');
+            const isCreator = plan.createdBy === user.uid;
+
+            if (isCreator && plan.participants.length <= 1) {
+                // Creator and alone: delete plan
+                const res = await fetch(`${API_URL}/plans/${plan.id}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (!res.ok) throw new Error("Error borrando el plan");
                 Alert.alert("Plan Eliminado", "Tu plan ha sido borrado exitosamente.");
             } else {
-                // Hay gente -> Salir y pasar liderazgo
-                const remainingParticipants = plan.participants.filter(p => p !== user.uid);
-                const newOwnerArgs = remainingParticipants[0] || null; // El siguiente en la lista
-
-                // TODO: Idealmente buscaríamos el nombre del nuevo dueño, aquí ponemos 'Nuevo Organizador' 
-                // o mantenemos el nombre viejo temporalmente hasta un refetch mejor, pero para MVP:
-
-                await updateDoc(planRef, {
-                    participants: arrayRemove(user.uid),
-                    createdBy: newOwnerArgs,
-                    creatorName: 'Nuevo Organizador'
+                // Leave plan
+                const res = await fetch(`${API_URL}/plans/${plan.id}/join`, {
+                    method: 'PUT',
+                    headers: { 'Authorization': `Bearer ${token}` }
                 });
-                Alert.alert("Plan Abandonado", "Has salido del plan. El liderazgo ha sido transferido.");
+                if (!res.ok) throw new Error("Error saliendo del plan");
+                Alert.alert("Plan Abandonado", "Has salido del plan.");
             }
+            fetchPlans();
         } catch (e) {
             console.error("Error cancelling plan:", e);
             Alert.alert("Error", "No se pudo cancelar el plan: " + e.message);
@@ -692,25 +723,25 @@ const App = () => {
             return;
         }
 
-        const planRef = doc(db, "plans", plan.id);
-        const isJoined = plan.participants.includes(user.uid);
-
         try {
+            const token = await AsyncStorage.getItem('token');
+            const res = await fetch(`${API_URL}/plans/${plan.id}/join`, {
+                method: 'PUT',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+
+            if (!res.ok) {
+                const data = await res.json();
+                throw new Error(data.message || "Error uniendote al plan");
+            }
+
+            const isJoined = plan.participants.includes(user.uid);
             if (isJoined) {
-                await updateDoc(planRef, {
-                    participants: arrayRemove(user.uid)
-                });
                 Alert.alert("Aviso", "Te has desapuntado del plan");
             } else {
-                if (plan.maxParticipants && plan.participants.length >= plan.maxParticipants) {
-                    Alert.alert("Error", "El plan está completo");
-                    return;
-                }
-                await updateDoc(planRef, {
-                    participants: arrayUnion(user.uid)
-                });
                 Alert.alert("¡Genial!", "Te has unido al plan");
             }
+            fetchPlans();
         } catch (e) {
             console.error("Error toggling join:", e);
             Alert.alert("Error", "No se pudo actualizar tu estado: " + e.message);
@@ -1681,56 +1712,150 @@ const App = () => {
 
     const renderMyPlans = () => {
         const myCreatedPlans = plans.filter(p => p.createdBy === user?.uid);
+        const myJoinedPlans = plans.filter(p => p.participants?.includes(user?.uid) && p.createdBy !== user?.uid);
 
         return (
-            <ScrollView className="flex-1 bg-white dark:bg-black p-4">
-                <Text className="text-2xl font-bold text-gray-800 dark:text-white mb-6">Planes Creados por Mí</Text>
+            <View className="flex-1 bg-white dark:bg-black">
+                <Text className="text-2xl font-bold text-gray-800 dark:text-white mt-4 ml-4 mb-2">Mis Planes</Text>
 
-                {myCreatedPlans.length === 0 ? (
-                    <View className="items-center py-10">
-                        <Icons.MyPlans />
-                        <Text className="text-gray-500 mt-4 text-center">No has creado ningún plan.</Text>
-                        <TouchableOpacity onPress={() => setCreateModalVisible(true)} className="mt-4">
-                            <Text className="text-indigo-600 font-bold">¡Crea uno ahora!</Text>
-                        </TouchableOpacity>
-                    </View>
-                ) : (
-                    myCreatedPlans.map(plan => (
-                        <View key={plan.id} className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 p-4">
-                            <View className="flex-row justify-between items-start mb-2">
-                                <Text className="text-lg font-bold text-gray-800 dark:text-white flex-1">{plan.title}</Text>
-                                <View className="bg-indigo-100 dark:bg-indigo-900 px-2 py-1 rounded text-xs">
-                                    <Text className="text-indigo-600 dark:text-indigo-400 font-bold text-xs">{plan.participants.length} persona(s)</Text>
+                {/* Tabs Header */}
+                <View className="flex-row border-b border-gray-200 dark:border-zinc-800">
+                    <TouchableOpacity
+                        className={`flex-1 py-4 items-center ${myPlansTab === 'created' ? 'border-b-2 border-indigo-600' : ''}`}
+                        onPress={() => {
+                            setMyPlansTab('created');
+                            myPlansScrollRef.current?.scrollTo({ x: 0, animated: true });
+                        }}
+                    >
+                        <Text className={`font-bold ${myPlansTab === 'created' ? 'text-indigo-600' : 'text-gray-500 dark:text-gray-400'}`}>Creados por Mí</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                        className={`flex-1 py-4 items-center ${myPlansTab === 'joined' ? 'border-b-2 border-indigo-600' : ''}`}
+                        onPress={() => {
+                            setMyPlansTab('joined');
+                            myPlansScrollRef.current?.scrollTo({ x: Dimensions.get('window').width, animated: true });
+                        }}
+                    >
+                        <Text className={`font-bold ${myPlansTab === 'joined' ? 'text-indigo-600' : 'text-gray-500 dark:text-gray-400'}`}>Me he Unido</Text>
+                    </TouchableOpacity>
+                </View>
+
+                {/* Swipable Content */}
+                <ScrollView
+                    ref={myPlansScrollRef}
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    onMomentumScrollEnd={(e) => {
+                        const offsetX = e.nativeEvent.contentOffset.x;
+                        const page = Math.round(offsetX / Dimensions.get('window').width);
+                        setMyPlansTab(page === 0 ? 'created' : 'joined');
+                    }}
+                >
+                    {/* Created Plans Page */}
+                    <View style={{ width: Dimensions.get('window').width }}>
+                        <ScrollView className="flex-1 p-4">
+                            {myCreatedPlans.length === 0 ? (
+                                <View className="items-center py-10">
+                                    <Icons.MyPlans />
+                                    <Text className="text-gray-500 dark:text-gray-400 mt-4 text-center">No has creado ningún plan.</Text>
+                                    <TouchableOpacity onPress={() => setCreateModalVisible(true)} className="mt-4">
+                                        <Text className="text-indigo-600 font-bold">¡Crea uno ahora!</Text>
+                                    </TouchableOpacity>
                                 </View>
-                            </View>
-                            <Text className="text-gray-500 text-sm mb-4">{new Date(plan.date).toLocaleString()}</Text>
+                            ) : (
+                                myCreatedPlans.map(plan => (
+                                    <View key={plan.id} className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 p-4">
+                                        <View className="flex-row justify-between items-start mb-2">
+                                            <Text className="text-lg font-bold text-gray-800 dark:text-white flex-1">{plan.title}</Text>
+                                            <View className="bg-indigo-100 dark:bg-indigo-900 px-2 py-1 rounded text-xs">
+                                                <Text className="text-indigo-600 dark:text-indigo-400 font-bold text-xs">{plan.participants.length} persona(s)</Text>
+                                            </View>
+                                        </View>
+                                        <Text className="text-gray-500 text-sm mb-4">{new Date(plan.date).toLocaleString()}</Text>
 
-                            <TouchableOpacity
-                                onPress={() => {
-                                    Alert.alert(
-                                        "Cancelar Plan",
-                                        "¿Qué deseas hacer con este plan?",
-                                        [
-                                            { text: "Volver", style: "cancel" },
-                                            {
-                                                text: plan.participants.length > 1 ? "Salir y Delegar" : "Eliminar Definitivamente",
-                                                style: "destructive",
-                                                onPress: () => handleCancelPlan(plan)
-                                            }
-                                        ]
-                                    );
-                                }}
-                                className="bg-red-50 dark:bg-red-900/20 py-2 rounded-lg border border-red-100 dark:border-red-900/50 items-center flex-row justify-center"
-                            >
-                                <Icons.Trash />
-                                <Text className="text-red-600 dark:text-red-400 font-bold ml-2">
-                                    {plan.participants.length > 1 ? "Abandonar Plan" : "Cancelar Plan"}
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    ))
-                )}
-            </ScrollView>
+                                        <TouchableOpacity
+                                            onPress={() => {
+                                                Alert.alert(
+                                                    "Cancelar Plan",
+                                                    "¿Qué deseas hacer con este plan?",
+                                                    [
+                                                        { text: "Volver", style: "cancel" },
+                                                        {
+                                                            text: plan.participants.length > 1 ? "Salir y Delegar" : "Eliminar Definitivamente",
+                                                            style: "destructive",
+                                                            onPress: () => handleCancelPlan(plan)
+                                                        }
+                                                    ]
+                                                );
+                                            }}
+                                            className="bg-red-50 dark:bg-red-900/20 py-2 rounded-lg border border-red-100 dark:border-red-900/50 items-center flex-row justify-center"
+                                        >
+                                            <Icons.Trash />
+                                            <Text className="text-red-600 dark:text-red-400 font-bold ml-2">
+                                                {plan.participants.length > 1 ? "Abandonar Plan" : "Cancelar Plan"}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                ))
+                            )}
+                            <View className="h-20" />
+                        </ScrollView>
+                    </View>
+
+                    {/* Joined Plans Page */}
+                    <View style={{ width: Dimensions.get('window').width }}>
+                        <ScrollView className="flex-1 p-4">
+                            {myJoinedPlans.length === 0 ? (
+                                <View className="items-center py-10">
+                                    <Icons.Messages />
+                                    <Text className="text-gray-500 dark:text-gray-400 mt-4 text-center">No te has unido a ningún plan aún.</Text>
+                                    <Text className="text-gray-400 text-sm text-center">Explora para unirte a actividades.</Text>
+                                    <TouchableOpacity onPress={() => setCurrentTab('discover')} className="mt-4">
+                                        <Text className="text-indigo-600 font-bold">Ir a Explorar</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            ) : (
+                                myJoinedPlans.map(plan => (
+                                    <View key={plan.id} className="bg-white dark:bg-zinc-900 rounded-2xl mb-4 shadow-sm border border-gray-100 dark:border-zinc-800 p-4">
+                                        <View className="flex-row justify-between items-start mb-2">
+                                            <Text className="text-lg font-bold text-gray-800 dark:text-white flex-1">{plan.title}</Text>
+                                            <View className="bg-green-100 dark:bg-green-900/30 px-2 py-1 rounded text-xs">
+                                                <Text className="text-green-600 dark:text-green-400 font-bold text-xs text-center">
+                                                    Apuntado{'\n'}({plan.participants.length} total)
+                                                </Text>
+                                            </View>
+                                        </View>
+                                        <Text className="text-gray-500 text-sm mb-4">{new Date(plan.date).toLocaleString()}</Text>
+
+                                        <TouchableOpacity
+                                            onPress={() => {
+                                                Alert.alert(
+                                                    "Salir del Plan",
+                                                    "¿Seguro que quieres dejar este plan?",
+                                                    [
+                                                        { text: "No", style: "cancel" },
+                                                        {
+                                                            text: "Sí, salir",
+                                                            style: "destructive",
+                                                            onPress: () => handleCancelPlan(plan)
+                                                        }
+                                                    ]
+                                                );
+                                            }}
+                                            className="bg-red-50 dark:bg-red-900/20 py-2 rounded-lg border border-red-100 dark:border-red-900/50 items-center flex-row justify-center"
+                                        >
+                                            <Icons.Trash />
+                                            <Text className="text-red-600 dark:text-red-400 font-bold ml-2">Salir de este plan</Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                ))
+                            )}
+                            <View className="h-20" />
+                        </ScrollView>
+                    </View>
+                </ScrollView>
+            </View>
         );
     };
 
