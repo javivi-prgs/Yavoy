@@ -107,20 +107,20 @@ const Icons = {
 const HOBBIES = ["Deporte", "Música", "Viajar", "Cine", "Lectura", "Cocina", "Videojuegos", "Fotografía", "Arte", "Fiesta", "Cultura", "Cita", "Otro"];
 
 const CategoryImages = {
-    'Deporte': require('./assets/categories/sports.png'),
-    'Música': require('./assets/categories/music.png'),
-    'Viajar': require('./assets/categories/travel.png'),
-    'Fiesta': require('./assets/categories/party.png'),
-    'Cultura': require('./assets/categories/culture.png'),
-    'Gastronomía': require('./assets/categories/food.png'),
-    'Cocina': require('./assets/categories/food.png'),
-    'Cine': require('./assets/categories/cinema.png'),
-    'Lectura': require('./assets/categories/reading.png'),
-    'Videojuegos': require('./assets/categories/gaming.png'),
-    'Fotografía': require('./assets/categories/photography.png'),
-    'Arte': require('./assets/categories/art.png'),
-    'Cita': require('./assets/categories/date.png'),
-    'Default': require('./assets/categories/default.png')
+    'Deporte': require('./assets/categories/sports.jpg'),
+    'Música': require('./assets/categories/music.jpg'),
+    'Viajar': require('./assets/categories/travel.jpg'),
+    'Fiesta': require('./assets/categories/party.jpg'),
+    'Cultura': require('./assets/categories/culture.jpg'),
+    'Gastronomía': require('./assets/categories/food.jpg'),
+    'Cocina': require('./assets/categories/food.jpg'),
+    'Cine': require('./assets/categories/cinema.jpg'),
+    'Lectura': require('./assets/categories/reading.jpg'),
+    'Videojuegos': require('./assets/categories/gaming.jpg'),
+    'Fotografía': require('./assets/categories/photography.jpg'),
+    'Arte': require('./assets/categories/art.jpg'),
+    'Cita': require('./assets/categories/date.jpg'),
+    'Default': require('./assets/categories/default.jpg')
 };
 
 const TABS = ['discover', 'messages', 'myplans', 'profile', 'settings'];
@@ -2121,7 +2121,7 @@ const App = () => {
         return (
             <StyledSafeAreaView className="flex-1 bg-white dark:bg-black justify-center items-center">
                 <Image
-                    source={require('./assets/logo.png')}
+                    source={require('./assets/logo.jpg')}
                     style={{ width: 120, height: 120, borderRadius: 24 }}
                 />
             </StyledSafeAreaView>
@@ -2134,7 +2134,7 @@ const App = () => {
                 <StatusBar barStyle="dark-content" />
                 <View className="items-center mb-10">
                     <Image
-                        source={require('./assets/logo.png')}
+                        source={require('./assets/logo.jpg')}
                         style={{ width: 100, height: 100, borderRadius: 20 }}
                         className="mb-4"
                     />
@@ -2238,7 +2238,7 @@ const App = () => {
                 <View className="flex-row justify-between items-center">
                     <View className="flex-row items-center space-x-2">
                         <Image
-                            source={require('./assets/logo.png')}
+                            source={require('./assets/logo.jpg')}
                             style={{ width: 32, height: 32, borderRadius: 8 }}
                         />
                         <Text className="text-2xl font-black tracking-tighter text-gray-800 dark:text-white ml-2">Yavoy</Text>
