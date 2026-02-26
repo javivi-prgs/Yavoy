@@ -16,7 +16,7 @@
         ],
         "ios": {
             "supportsTablet": true,
-            "bundleIdentifier": "com.javavivi.yavoy"
+            "bundleIdentifier": "com.yavoy.app"
         },
         "android": {
             "adaptiveIcon": {
@@ -24,7 +24,7 @@
                 "backgroundColor": "#ffffff"
             },
             "softwareKeyboardLayoutMode": "resize",
-            "package": "com.javavivi.yavoy"
+            "package": "com.yavoy.app"
         },
         "extra": {
             "eas": {
