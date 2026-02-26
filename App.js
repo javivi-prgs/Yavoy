@@ -2121,7 +2121,7 @@ const App = () => {
         return (
             <StyledSafeAreaView className="flex-1 bg-white dark:bg-black justify-center items-center">
                 <Image
-                    source={require('./assets/logo.jpg')}
+                    source={require('./assets/logo.png')}
                     style={{ width: 120, height: 120, borderRadius: 24 }}
                 />
             </StyledSafeAreaView>
@@ -2134,7 +2134,7 @@ const App = () => {
                 <StatusBar barStyle="dark-content" />
                 <View className="items-center mb-10">
                     <Image
-                        source={require('./assets/logo.jpg')}
+                        source={require('./assets/logo.png')}
                         style={{ width: 100, height: 100, borderRadius: 20 }}
                         className="mb-4"
                     />
@@ -2238,7 +2238,7 @@ const App = () => {
                 <View className="flex-row justify-between items-center">
                     <View className="flex-row items-center space-x-2">
                         <Image
-                            source={require('./assets/logo.jpg')}
+                            source={require('./assets/logo.png')}
                             style={{ width: 32, height: 32, borderRadius: 8 }}
                         />
                         <Text className="text-2xl font-black tracking-tighter text-gray-800 dark:text-white ml-2">Yavoy</Text>
