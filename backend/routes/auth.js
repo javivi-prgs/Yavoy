@@ -48,7 +48,7 @@ router.post('/register', async (req, res) => {
         });
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -85,7 +85,7 @@ router.post('/login', async (req, res) => {
         });
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -97,7 +97,7 @@ router.get('/me', authMiddleware, async (req, res) => {
         res.json(user);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
