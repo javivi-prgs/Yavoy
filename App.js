@@ -1991,7 +1991,7 @@ const App = () => {
     const renderMessages = () => {
         if (selectedChatPlan) return renderChat();
 
-        const myPlans = plans.filter(p => p.participants.includes(user?.uid));
+        const myPlans = plans.filter(p => p.participants?.includes(user?.uid));
 
         return (
             <ScrollView className="flex-1 bg-white dark:bg-black p-4">
