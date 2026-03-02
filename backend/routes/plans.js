@@ -12,7 +12,7 @@ router.get('/', authMiddleware, async (req, res) => {
         res.json(plans);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -38,7 +38,7 @@ router.post('/', authMiddleware, async (req, res) => {
         res.json(plan);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -80,7 +80,7 @@ router.put('/:id/join', authMiddleware, async (req, res) => {
 
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -104,7 +104,7 @@ router.delete('/:id', authMiddleware, async (req, res) => {
         if (err.name === 'CastError') {
             return res.status(404).json({ message: 'Plan no encontrado' });
         }
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -117,7 +117,7 @@ router.get('/:id/messages', authMiddleware, async (req, res) => {
         res.json(messages);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -140,7 +140,7 @@ router.post('/:id/messages', authMiddleware, async (req, res) => {
         res.json(msg);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 

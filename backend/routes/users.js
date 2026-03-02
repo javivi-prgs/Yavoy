@@ -13,7 +13,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
     } catch (err) {
         console.error(err.message);
         if (err.kind === 'ObjectId') return res.status(404).json({ message: 'Usuario no encontrado' });
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
@@ -47,7 +47,7 @@ router.put('/profile', authMiddleware, async (req, res) => {
         res.json(user);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Error en el servidor');
+        res.status(500).json({ message: 'Error en el servidor' });
     }
 });
 
